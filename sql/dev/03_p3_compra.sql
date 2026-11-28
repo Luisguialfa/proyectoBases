@@ -1,0 +1,610 @@
+-- Este archivo NO ESTÁ LISTO, está en revisión. Por favor no usarlo todavía
+-- Atentamente: Ian
+
+/* =============================================================================
+   Archivo : sql/dev/03_p3_compra.sql
+   Módulo  : Compra (Persona 3) - base de datos tiendaDeportiva (SQL Server)
+   Contenido:
+     0. sp_Carrito_ObtenerIdActivo   (auxiliar INTERNO, no es parte del API)
+     1. sp_Carrito_Obtener
+     2. sp_Carrito_AgregarProducto
+     3. sp_Carrito_CambiarCantidad
+     4. sp_Carrito_EliminarLinea
+     5. sp_Checkout_Resumen
+
+   Rango de errores (THROW) de Persona 3: 50200 - 50399
+     50200  Cliente no existe o está inactivo
+     50201  Parámetro obligatorio nulo
+     50202  La cantidad debe ser mayor que cero
+     50203  El producto no existe
+     50204  El producto está inactivo / no disponible
+     50205  Stock insuficiente
+     50206  La línea del carrito no existe
+     50207  La línea pertenece a un carrito que ya no está activo
+     50208  El cliente no tiene carrito activo o está vacío
+     50209  Dirección inexistente, inactiva o de otro cliente
+     50210  La provincia de la dirección no tiene tarifa de envío activa
+     50211  Total calculado inconsistente (control de seguridad)
+     50298  No se pudo obtener el bloqueo del carrito (reintentar)
+     50299  Uso incorrecto del procedimiento auxiliar interno
+
+   Estados fijos:
+     ESTADO_CARRITO : 1 = Activo, 2 = Abandonado, 3 = Convertido
+     METODO_PAGO    : 1 = Tarjeta simulada, 2 = SINPE simulado, 3 = Contra entrega
+
+   Supuestos documentados:
+     - Stock vendible = INVENTARIO.cantidadDisponible (cantidadReservada se
+       maneja aparte, al confirmar el pedido). Sin fila de inventario = stock 0.
+     - Promoción tipo PORCENTAJE: % sobre el precio unitario.
+       Promoción tipo MONTO: monto fijo de descuento POR UNIDAD.
+     - Por producto se aplica SOLO la promoción vigente de mayor descuento
+       (nunca se suman) y el precio unitario neto nunca baja de 0.
+     - PEDIDO.subtotalPedido = suma(cantidad * precio) SIN descuento, de modo
+       que total = subtotal - descuento + envío.
+     - Los SP de línea (@idDetalleCarrito) no reciben idCliente, por lo que la
+       verificación de que la línea pertenece al usuario logueado debe hacerse
+       en la capa de aplicación.
+
+   RECOMENDADO (no se crea aquí porque es DDL de otra persona): garantizar a
+   nivel de BD un solo carrito activo por cliente:
+     CREATE UNIQUE INDEX UX_CARRITO_activo_cliente
+         ON CARRITO (idCliente) WHERE idEstadoCarrito = 1;
+   ============================================================================= */
+
+USE tiendaDeportiva;
+GO
+
+/* =============================================================================
+   0. sp_Carrito_ObtenerIdActivo  (AUXILIAR INTERNO)
+   Devuelve (OUTPUT) el id del carrito activo del cliente; si no tiene, lo crea
+   con estado 1 (Activo). Debe ejecutarse dentro de una transacción: usa un
+   applock por cliente para que dos peticiones simultáneas no creen dos
+   carritos activos.
+   ============================================================================= */
+CREATE OR ALTER PROCEDURE dbo.sp_Carrito_ObtenerIdActivo
+    @idCliente INT,
+    @idCarrito INT OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @@TRANCOUNT = 0
+        THROW 50299, N'Uso interno: este procedimiento requiere una transacción abierta.', 1;
+
+    IF @idCliente IS NULL
+        THROW 50201, N'El identificador del cliente es obligatorio.', 1;
+
+    -- El cliente debe existir y estar activo
+    IF NOT EXISTS (SELECT 1 FROM dbo.CLIENTE WHERE idCliente = @idCliente AND activo = 1)
+        THROW 50200, N'El cliente no existe o está inactivo.', 1;
+
+    -- Serializa la creación/consulta del carrito por cliente (se libera al terminar la transacción)
+    DECLARE @recurso NVARCHAR(100) = N'CARRITO_CLIENTE_' + CAST(@idCliente AS NVARCHAR(12));
+    DECLARE @rc INT;
+
+    EXEC @rc = sys.sp_getapplock
+         @Resource    = @recurso,
+         @LockMode    = 'Exclusive',
+         @LockOwner   = 'Transaction',
+         @LockTimeout = 5000;
+
+    IF @rc < 0
+        THROW 50298, N'No se pudo obtener el bloqueo del carrito. Intente de nuevo.', 1;
+
+    SET @idCarrito = NULL;
+
+    SELECT TOP (1) @idCarrito = c.idCarrito
+    FROM dbo.CARRITO AS c
+    WHERE c.idCliente = @idCliente
+      AND c.idEstadoCarrito = 1            -- Activo
+    ORDER BY c.idCarrito DESC;
+
+    IF @idCarrito IS NULL
+    BEGIN
+        INSERT INTO dbo.CARRITO (idCliente, idEstadoCarrito)
+        VALUES (@idCliente, 1);            -- fechaCreacion toma el DEFAULT
+
+        SET @idCarrito = SCOPE_IDENTITY();
+    END
+END
+GO
+
+/* =============================================================================
+   1. sp_Carrito_Obtener @idCliente
+   Devuelve el carrito activo con sus productos. Si no tiene, le crea uno.
+   Result set 1: encabezado del carrito.
+   Result set 2: líneas (a precio de lista; las promociones se calculan en el
+                 checkout).
+   ============================================================================= */
+CREATE OR ALTER PROCEDURE dbo.sp_Carrito_Obtener
+    @idCliente INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        DECLARE @idCarrito INT;
+
+        BEGIN TRANSACTION;
+            EXEC dbo.sp_Carrito_ObtenerIdActivo
+                 @idCliente = @idCliente,
+                 @idCarrito = @idCarrito OUTPUT;
+        COMMIT TRANSACTION;
+
+        -- Result set 1: encabezado
+        SELECT  c.idCarrito,
+                c.idCliente,
+                c.idEstadoCarrito,
+                c.fechaCreacion,
+                COUNT(dc.idDetalleCarrito)                           AS cantidadLineas,
+                ISNULL(SUM(dc.cantidad), 0)                          AS cantidadArticulos,
+                ISNULL(SUM(CAST(dc.cantidad AS DECIMAL(12,2)) * p.precioProducto), 0) AS subtotalReferencial
+        FROM dbo.CARRITO AS c
+        LEFT JOIN dbo.DETALLE_CARRITO AS dc ON dc.idCarrito  = c.idCarrito
+        LEFT JOIN dbo.PRODUCTO        AS p  ON p.idProducto  = dc.idProducto
+        WHERE c.idCarrito = @idCarrito
+        GROUP BY c.idCarrito, c.idCliente, c.idEstadoCarrito, c.fechaCreacion;
+
+        -- Result set 2: líneas
+        SELECT  dc.idDetalleCarrito,
+                dc.idProducto,
+                p.sku,
+                p.nombreProducto,
+                img.urlImagen                                        AS imagenPrincipal,
+                dc.cantidad,
+                p.precioProducto                                     AS precioUnitario,
+                CAST(dc.cantidad AS DECIMAL(12,2)) * p.precioProducto AS subtotalLinea,
+                p.activo                                             AS productoActivo,
+                ISNULL(i.cantidadDisponible, 0)                      AS stockDisponible
+        FROM dbo.DETALLE_CARRITO AS dc
+        INNER JOIN dbo.PRODUCTO  AS p ON p.idProducto = dc.idProducto
+        LEFT  JOIN dbo.INVENTARIO AS i ON i.idProducto = dc.idProducto
+        OUTER APPLY (
+            SELECT TOP (1) ip.urlImagen
+            FROM dbo.IMAGEN_PRODUCTO AS ip
+            WHERE ip.idProducto = dc.idProducto AND ip.esPrincipal = 1
+            ORDER BY ip.idImagen
+        ) AS img
+        WHERE dc.idCarrito = @idCarrito
+        ORDER BY dc.idDetalleCarrito;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END
+GO
+
+/* =============================================================================
+   2. sp_Carrito_AgregarProducto @idCliente, @idProducto, @cantidad
+   Agrega el producto al carrito activo (lo crea si no existe). Si el producto
+   ya estaba, suma la cantidad. Valida producto activo y stock.
+   Devuelve la línea resultante.
+   ============================================================================= */
+CREATE OR ALTER PROCEDURE dbo.sp_Carrito_AgregarProducto
+    @idCliente  INT,
+    @idProducto INT,
+    @cantidad   INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        -- Validación de parámetros
+        IF @idCliente IS NULL OR @idProducto IS NULL OR @cantidad IS NULL
+            THROW 50201, N'Cliente, producto y cantidad son obligatorios.', 1;
+
+        IF @cantidad <= 0
+            THROW 50202, N'La cantidad debe ser mayor que cero.', 1;
+
+        -- Validación del producto
+        DECLARE @nombreProducto NVARCHAR(150), @productoActivo BIT;
+
+        SELECT @nombreProducto = p.nombreProducto,
+               @productoActivo = p.activo
+        FROM dbo.PRODUCTO AS p
+        WHERE p.idProducto = @idProducto;
+
+        IF @nombreProducto IS NULL
+            THROW 50203, N'El producto indicado no existe.', 1;
+
+        IF @productoActivo = 0
+            THROW 50204, N'El producto está inactivo y no puede agregarse al carrito.', 1;
+
+        DECLARE @idCarrito INT,
+                @cantidadActual INT,
+                @cantidadNueva BIGINT,
+                @stock INT,
+                @msg NVARCHAR(400);
+
+        BEGIN TRANSACTION;
+
+            -- Obtiene (o crea) el carrito activo; valida cliente y bloquea por cliente
+            EXEC dbo.sp_Carrito_ObtenerIdActivo
+                 @idCliente = @idCliente,
+                 @idCarrito = @idCarrito OUTPUT;
+
+            -- Cantidad que ya tenía de ese producto (NULL si no estaba)
+            SELECT @cantidadActual = dc.cantidad
+            FROM dbo.DETALLE_CARRITO AS dc WITH (UPDLOCK, HOLDLOCK)
+            WHERE dc.idCarrito = @idCarrito AND dc.idProducto = @idProducto;
+
+            SET @cantidadNueva = CAST(ISNULL(@cantidadActual, 0) AS BIGINT) + @cantidad;
+
+            -- Validación de stock sobre la cantidad TOTAL resultante
+            SELECT @stock = ISNULL(i.cantidadDisponible, 0)
+            FROM (SELECT @idProducto AS idProducto) AS x
+            LEFT JOIN dbo.INVENTARIO AS i ON i.idProducto = x.idProducto;
+
+            IF @cantidadNueva > @stock
+            BEGIN
+                SET @msg = CONCAT(N'Stock insuficiente para "', @nombreProducto, N'": disponible ',
+                                  @stock, N', solicitado en carrito ', @cantidadNueva, N'.');
+                THROW 50205, @msg, 1;
+            END
+
+            IF @cantidadActual IS NULL
+                INSERT INTO dbo.DETALLE_CARRITO (idCarrito, idProducto, cantidad)
+                VALUES (@idCarrito, @idProducto, CAST(@cantidadNueva AS INT));
+            ELSE
+                UPDATE dbo.DETALLE_CARRITO
+                   SET cantidad = CAST(@cantidadNueva AS INT)
+                 WHERE idCarrito = @idCarrito AND idProducto = @idProducto;
+
+        COMMIT TRANSACTION;
+
+        -- Devuelve la línea resultante
+        SELECT dc.idDetalleCarrito, dc.idCarrito, dc.idProducto, dc.cantidad
+        FROM dbo.DETALLE_CARRITO AS dc
+        WHERE dc.idCarrito = @idCarrito AND dc.idProducto = @idProducto;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END
+GO
+
+/* =============================================================================
+   3. sp_Carrito_CambiarCantidad @idDetalleCarrito, @cantidad
+   Fija la cantidad de una línea (valor absoluto, no suma). Debe ser > 0; para
+   quitar el producto usar sp_Carrito_EliminarLinea.
+   Valida que el carrito esté activo, que el producto esté activo y el stock.
+   ============================================================================= */
+CREATE OR ALTER PROCEDURE dbo.sp_Carrito_CambiarCantidad
+    @idDetalleCarrito INT,
+    @cantidad         INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        IF @idDetalleCarrito IS NULL OR @cantidad IS NULL
+            THROW 50201, N'La línea del carrito y la cantidad son obligatorias.', 1;
+
+        IF @cantidad <= 0
+            THROW 50202, N'La cantidad debe ser mayor que cero. Para quitar el producto use la eliminación de línea.', 1;
+
+        DECLARE @idProducto INT,
+                @idEstadoCarrito INT,
+                @nombreProducto NVARCHAR(150),
+                @productoActivo BIT,
+                @stock INT,
+                @msg NVARCHAR(400);
+
+        BEGIN TRANSACTION;
+
+            -- Lee y bloquea la línea junto con el estado de su carrito
+            SELECT @idProducto      = dc.idProducto,
+                   @idEstadoCarrito = c.idEstadoCarrito
+            FROM dbo.DETALLE_CARRITO AS dc WITH (UPDLOCK, HOLDLOCK)
+            INNER JOIN dbo.CARRITO AS c ON c.idCarrito = dc.idCarrito
+            WHERE dc.idDetalleCarrito = @idDetalleCarrito;
+
+            IF @idProducto IS NULL
+                THROW 50206, N'La línea del carrito indicada no existe.', 1;
+
+            IF @idEstadoCarrito <> 1
+                THROW 50207, N'La línea pertenece a un carrito que ya no está activo.', 1;
+
+            SELECT @nombreProducto = p.nombreProducto,
+                   @productoActivo = p.activo,
+                   @stock          = ISNULL(i.cantidadDisponible, 0)
+            FROM dbo.PRODUCTO AS p
+            LEFT JOIN dbo.INVENTARIO AS i ON i.idProducto = p.idProducto
+            WHERE p.idProducto = @idProducto;
+
+            IF @productoActivo = 0
+                THROW 50204, N'El producto está inactivo; elimine la línea del carrito.', 1;
+
+            IF @cantidad > @stock
+            BEGIN
+                SET @msg = CONCAT(N'Stock insuficiente para "', @nombreProducto, N'": disponible ',
+                                  @stock, N', solicitado ', @cantidad, N'.');
+                THROW 50205, @msg, 1;
+            END
+
+            UPDATE dbo.DETALLE_CARRITO
+               SET cantidad = @cantidad
+             WHERE idDetalleCarrito = @idDetalleCarrito;
+
+        COMMIT TRANSACTION;
+
+        -- Devuelve la línea actualizada
+        SELECT dc.idDetalleCarrito, dc.idCarrito, dc.idProducto, dc.cantidad
+        FROM dbo.DETALLE_CARRITO AS dc
+        WHERE dc.idDetalleCarrito = @idDetalleCarrito;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END
+GO
+
+/* =============================================================================
+   4. sp_Carrito_EliminarLinea @idDetalleCarrito
+   Quita un producto del carrito (solo si el carrito sigue activo).
+   ============================================================================= */
+CREATE OR ALTER PROCEDURE dbo.sp_Carrito_EliminarLinea
+    @idDetalleCarrito INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        IF @idDetalleCarrito IS NULL
+            THROW 50201, N'La línea del carrito es obligatoria.', 1;
+
+        DECLARE @idEstadoCarrito INT;
+
+        BEGIN TRANSACTION;
+
+            SELECT @idEstadoCarrito = c.idEstadoCarrito
+            FROM dbo.DETALLE_CARRITO AS dc WITH (UPDLOCK, HOLDLOCK)
+            INNER JOIN dbo.CARRITO AS c ON c.idCarrito = dc.idCarrito
+            WHERE dc.idDetalleCarrito = @idDetalleCarrito;
+
+            IF @idEstadoCarrito IS NULL
+                THROW 50206, N'La línea del carrito indicada no existe.', 1;
+
+            IF @idEstadoCarrito <> 1
+                THROW 50207, N'La línea pertenece a un carrito que ya no está activo.', 1;
+
+            DELETE FROM dbo.DETALLE_CARRITO
+             WHERE idDetalleCarrito = @idDetalleCarrito;
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END
+GO
+
+/* =============================================================================
+   5. sp_Checkout_Resumen @idCliente, @idDireccion
+   Calcula subtotal, descuento, envío y total para mostrarlos ANTES de pagar.
+   NO guarda nada (solo lectura).
+
+   Reglas:
+     - Promociones: activa=1 y vigente (fechaInicio <= ahora <= fechaFin).
+       Por producto se aplica solo la de mayor descuento por unidad; el
+       descuento unitario nunca supera el precio (el neto nunca baja de 0).
+     - Envío: tarifa activa de la provincia de la dirección (dirección ->
+       distrito -> cantón -> provincia -> TARIFA_ENVIO). Sin tarifa activa
+       no se permite el envío.
+     - total = subtotal - descuento + envío.
+   Result set 1: resumen. Result set 2: detalle por línea.
+   ============================================================================= */
+CREATE OR ALTER PROCEDURE dbo.sp_Checkout_Resumen
+    @idCliente   INT,
+    @idDireccion INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    BEGIN TRY
+        IF @idCliente IS NULL OR @idDireccion IS NULL
+            THROW 50201, N'Cliente y dirección son obligatorios.', 1;
+
+        IF NOT EXISTS (SELECT 1 FROM dbo.CLIENTE WHERE idCliente = @idCliente AND activo = 1)
+            THROW 50200, N'El cliente no existe o está inactivo.', 1;
+
+        -- Carrito activo con al menos una línea
+        DECLARE @idCarrito INT;
+
+        SELECT TOP (1) @idCarrito = c.idCarrito
+        FROM dbo.CARRITO AS c
+        WHERE c.idCliente = @idCliente AND c.idEstadoCarrito = 1
+        ORDER BY c.idCarrito DESC;
+
+        IF @idCarrito IS NULL
+           OR NOT EXISTS (SELECT 1 FROM dbo.DETALLE_CARRITO WHERE idCarrito = @idCarrito)
+            THROW 50208, N'El cliente no tiene un carrito activo con productos.', 1;
+
+        -- Dirección: debe ser del cliente y estar activa. Se obtiene su provincia.
+        DECLARE @idProvincia INT, @nombreProvincia NVARCHAR(100);
+
+        SELECT @idProvincia     = pv.idProvincia,
+               @nombreProvincia = pv.nombreProvincia
+        FROM dbo.DIRECCION AS d
+        INNER JOIN dbo.DISTRITO  AS di ON di.idDistrito  = d.idDistrito
+        INNER JOIN dbo.CANTON    AS ca ON ca.idCanton    = di.idCanton
+        INNER JOIN dbo.PROVINCIA AS pv ON pv.idProvincia = ca.idProvincia
+        WHERE d.idDireccion = @idDireccion
+          AND d.idCliente   = @idCliente
+          AND d.activa      = 1;
+
+        IF @idProvincia IS NULL
+            THROW 50209, N'La dirección no existe, está inactiva o no pertenece al cliente.', 1;
+
+        -- Tarifa de envío activa y válida de esa provincia
+        DECLARE @costoEnvio DECIMAL(12,2);
+
+        SELECT @costoEnvio = t.costoEnvio
+        FROM dbo.TARIFA_ENVIO AS t
+        WHERE t.idProvincia = @idProvincia
+          AND t.activa = 1
+          AND t.costoEnvio >= 0;
+
+        IF @costoEnvio IS NULL
+            THROW 50210, N'La provincia de la dirección no tiene una tarifa de envío activa; no se permite el envío.', 1;
+
+        -- Cálculo de líneas con la mejor promoción vigente por producto
+        DECLARE @ahora DATETIME2 = SYSDATETIME();
+
+        DECLARE @Lineas TABLE (
+            idDetalleCarrito  INT           NOT NULL PRIMARY KEY,
+            idProducto        INT           NOT NULL,
+            sku               NVARCHAR(30)  NOT NULL,
+            nombreProducto    NVARCHAR(150) NOT NULL,
+            productoActivo    BIT           NOT NULL,
+            stockDisponible   INT           NOT NULL,
+            cantidad          INT           NOT NULL,
+            precioUnitario    DECIMAL(12,2) NOT NULL,
+            costoUnitario     DECIMAL(12,2) NOT NULL,
+            idPromocion       INT           NULL,
+            nombrePromocion   NVARCHAR(100) NULL,
+            descuentoUnitario DECIMAL(12,2) NOT NULL,
+            descuentoLinea    DECIMAL(12,2) NOT NULL,
+            subtotalLinea     DECIMAL(12,2) NOT NULL   -- neto: cantidad*precio - descuento
+        );
+
+        ;WITH PromoCalculada AS (
+            SELECT  dc.idDetalleCarrito,
+                    pm.idPromocion,
+                    pm.nombrePromocion,
+                    c.descUnit,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY dc.idDetalleCarrito
+                        ORDER BY c.descUnit DESC, pm.idPromocion      -- desempate estable
+                    ) AS rn
+            FROM dbo.DETALLE_CARRITO    AS dc
+            INNER JOIN dbo.PRODUCTO     AS p  ON p.idProducto  = dc.idProducto
+            INNER JOIN dbo.PROMOCION_PRODUCTO AS pp ON pp.idProducto = dc.idProducto
+            INNER JOIN dbo.PROMOCION    AS pm ON pm.idPromocion = pp.idPromocion
+            CROSS APPLY (
+                SELECT CASE WHEN pm.tipoDescuento = 'PORCENTAJE'
+                            THEN CAST(ROUND(p.precioProducto * pm.valorDescuento / 100.0, 2) AS DECIMAL(12,2))
+                            ELSE pm.valorDescuento        -- MONTO: por unidad
+                       END AS raw
+            ) AS r
+            CROSS APPLY (
+                SELECT CASE WHEN r.raw > p.precioProducto THEN p.precioProducto ELSE r.raw END AS descUnit
+            ) AS c                                         -- tope: el precio nunca baja de 0
+            WHERE dc.idCarrito = @idCarrito
+              AND pm.activa = 1
+              AND @ahora >= pm.fechaInicio
+              AND @ahora <= pm.fechaFin
+        )
+        INSERT INTO @Lineas
+              (idDetalleCarrito, idProducto, sku, nombreProducto, productoActivo, stockDisponible,
+               cantidad, precioUnitario, costoUnitario, idPromocion, nombrePromocion,
+               descuentoUnitario, descuentoLinea, subtotalLinea)
+        SELECT  dc.idDetalleCarrito,
+                dc.idProducto,
+                p.sku,
+                p.nombreProducto,
+                p.activo,
+                ISNULL(i.cantidadDisponible, 0),
+                dc.cantidad,
+                p.precioProducto,
+                p.costoProducto,
+                pc.idPromocion,
+                pc.nombrePromocion,
+                ISNULL(pc.descUnit, 0),
+                CAST(dc.cantidad * ISNULL(pc.descUnit, 0) AS DECIMAL(12,2)),
+                CAST(dc.cantidad * p.precioProducto - dc.cantidad * ISNULL(pc.descUnit, 0) AS DECIMAL(12,2))
+        FROM dbo.DETALLE_CARRITO AS dc
+        INNER JOIN dbo.PRODUCTO  AS p  ON p.idProducto = dc.idProducto
+        LEFT  JOIN dbo.INVENTARIO AS i ON i.idProducto = dc.idProducto
+        LEFT  JOIN PromoCalculada AS pc ON pc.idDetalleCarrito = dc.idDetalleCarrito AND pc.rn = 1
+        WHERE dc.idCarrito = @idCarrito;
+
+        -- El carrito debe seguir siendo comprable: productos activos y con stock
+        DECLARE @problema NVARCHAR(150), @msg NVARCHAR(400);
+
+        SELECT TOP (1) @problema = l.nombreProducto
+        FROM @Lineas AS l WHERE l.productoActivo = 0
+        ORDER BY l.idDetalleCarrito;
+
+        IF @problema IS NOT NULL
+        BEGIN
+            SET @msg = CONCAT(N'El producto "', @problema, N'" ya no está disponible; elimínelo del carrito.');
+            THROW 50204, @msg, 1;
+        END
+
+        SELECT TOP (1) @problema = l.nombreProducto
+        FROM @Lineas AS l WHERE l.cantidad > l.stockDisponible
+        ORDER BY l.idDetalleCarrito;
+
+        IF @problema IS NOT NULL
+        BEGIN
+            SET @msg = CONCAT(N'Stock insuficiente para "', @problema, N'". Ajuste la cantidad en el carrito.');
+            THROW 50205, @msg, 1;
+        END
+
+        -- Totales: total = subtotal - descuento + envío
+        DECLARE @subtotal  DECIMAL(12,2),
+                @descuento DECIMAL(12,2),
+                @total     DECIMAL(12,2);
+
+        SELECT @subtotal  = SUM(CAST(l.cantidad * l.precioUnitario AS DECIMAL(12,2))),
+               @descuento = SUM(l.descuentoLinea)
+        FROM @Lineas AS l;
+
+        SET @total = @subtotal - @descuento + @costoEnvio;
+
+        -- Control de seguridad (coherente con CK_PEDIDO_* de la tabla PEDIDO)
+        IF @descuento > @subtotal OR @total < 0
+            THROW 50211, N'El cálculo del total es inconsistente.', 1;
+
+        -- Result set 1: resumen del checkout
+        SELECT  @idCliente        AS idCliente,
+                @idCarrito        AS idCarrito,
+                @idDireccion      AS idDireccion,
+                @nombreProvincia  AS provinciaEnvio,
+                (SELECT SUM(cantidad) FROM @Lineas) AS cantidadArticulos,
+                @subtotal         AS subtotalPedido,
+                @descuento        AS descuentoPedido,
+                @costoEnvio       AS costoEnvio,
+                @total            AS totalPedido;
+
+        -- Result set 2: detalle por línea
+        SELECT  l.idDetalleCarrito,
+                l.idProducto,
+                l.sku,
+                l.nombreProducto,
+                l.cantidad,
+                l.precioUnitario,
+                l.costoUnitario,
+                l.idPromocion          AS promocionAplicada,
+                l.nombrePromocion,
+                l.descuentoUnitario,
+                l.descuentoLinea       AS descuento,
+                l.subtotalLinea        AS subtotal       -- cantidad*precio - descuento
+        FROM @Lineas AS l
+        ORDER BY l.idDetalleCarrito;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END
+GO
+
+/* =============================================================================
+   Pruebas rápidas (comentadas). Ajuste los ids a datos existentes.
+   -----------------------------------------------------------------------------
+   EXEC dbo.sp_Carrito_Obtener           @idCliente = 1;
+   EXEC dbo.sp_Carrito_AgregarProducto   @idCliente = 1, @idProducto = 1, @cantidad = 2;
+   EXEC dbo.sp_Carrito_CambiarCantidad   @idDetalleCarrito = 1, @cantidad = 3;
+   EXEC dbo.sp_Checkout_Resumen          @idCliente = 1, @idDireccion = 1;
+   EXEC dbo.sp_Carrito_EliminarLinea     @idDetalleCarrito = 1;
+   ============================================================================= */
