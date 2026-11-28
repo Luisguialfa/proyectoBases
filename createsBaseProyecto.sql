@@ -6,10 +6,10 @@ Ian Valerio
 Frederick ? xD
 Sebastian mendez alias multitask 
 */
-CREATE DATABASE tiendaDeportiva1
+CREATE DATABASE tiendaDeportiva
 GO
 
-USE tiendaDeportiva1
+USE tiendaDeportiva
 GO
 
 -- Tabla cliente
