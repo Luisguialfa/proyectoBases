@@ -40,7 +40,7 @@
   * PEDIDO.totalPedido       = subtotalPedido − descuentoPedido + costoEnvio.
 ==========================================================================================
 */
-USE tiendaDeportiva1;
+USE tiendaDeportiva;
 GO
 
 SET NOCOUNT ON;
