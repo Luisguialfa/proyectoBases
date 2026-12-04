@@ -1,4 +1,4 @@
--- Este archivo NO ESTÁ LISTO, está en revisión. Por favor no usarlo todavía
+-- Teóricamente esto funciona pero hay que hacer más pruebas que las que vienen al final
 -- Atentamente: Ian
 
 /* =============================================================================
