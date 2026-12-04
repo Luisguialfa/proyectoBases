@@ -12,6 +12,12 @@
      4. sp_Carrito_EliminarLinea
      5. sp_Checkout_Resumen
      6. sp_Pedido_Confirmar
+     7. sp_Pedido_CambiarEstado
+     8. sp_Pedido_Cancelar
+     9. sp_Pedido_ObtenerDetalle
+    10. sp_Inventario_RegistrarMovimiento
+    11. sp_Inventario_BajoMinimo      (lee la vista de existencias bajas de Persona 4)
+    12. sp_Inventario_Movimientos
 
    Rango de errores (THROW) de Persona 3: 50200 - 50399
      50200  Cliente no existe o está inactivo
@@ -32,6 +38,19 @@
      50215  Total del pedido en cero (PAGO exige monto > 0)
      50216  No se pudo descontar el stock (control de concurrencia)
      50217  No se pudo marcar el carrito como convertido
+     50218  El pedido no existe
+     50219  El estado de destino no existe
+     50220  Transición de estado no permitida / no aplicada
+     50221  Cambiar a Cancelado debe hacerse con sp_Pedido_Cancelar
+     50222  El pedido ya pasó por ese estado (UQ del historial)
+     50223  El pedido no se puede cancelar por su estado (Enviado/Entregado)
+     50224  El pedido ya está cancelado / el stock ya fue devuelto
+     50225  Motivo obligatorio
+     50226  Tipo de movimiento manual inválido (solo ENTRADA y AJUSTE)
+     50227  Cantidad inválida (ENTRADA > 0, AJUSTE <> 0, tope de stock)
+     50228  El movimiento dejaría el stock en negativo
+     50229  El producto no tiene registro de inventario
+     50230  No se pudo reintegrar el stock (control de seguridad)
      50298  No se pudo obtener el bloqueo del carrito (reintentar)
      50299  Uso incorrecto del procedimiento auxiliar interno
 
@@ -978,6 +997,556 @@ END
 GO
 
 /* =============================================================================
+   7. sp_Pedido_CambiarEstado @idPedido, @idEstadoNuevo, @idUsuario,
+                              @observacion = NULL
+   Cambia el estado de un pedido siguiendo la máquina de estados
+   (TRANSICION_ESTADO) y deja constancia en HISTORIAL_ESTADO_PEDIDO.
+
+   Reglas:
+     - Solo un administrador activo (rol 1) puede cambiar estados a mano.
+     - Pasar a 6 (Cancelado) NO se permite aquí: la cancelación devuelve stock
+       y reembolsa el pago, y eso solo lo hace sp_Pedido_Cancelar.
+     - HISTORIAL_ESTADO_PEDIDO no tiene columna de usuario, así que el id del
+       usuario se agrega al final de la observación: "... [usuario #N]".
+   ============================================================================= */
+CREATE OR ALTER PROCEDURE dbo.sp_Pedido_CambiarEstado
+    @idPedido      INT,
+    @idEstadoNuevo INT,
+    @idUsuario     INT,
+    @observacion   NVARCHAR(255) = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @rolUsuario   INT;
+        DECLARE @estadoActual INT;
+        DECLARE @nomActual    NVARCHAR(50);
+        DECLARE @nomNuevo     NVARCHAR(50);
+        DECLARE @etiqueta     NVARCHAR(40);
+        DECLARE @obsFinal     NVARCHAR(255);
+        DECLARE @msg          NVARCHAR(400);
+
+        IF @idPedido IS NULL OR @idEstadoNuevo IS NULL OR @idUsuario IS NULL
+            THROW 50201, N'Pedido, estado nuevo y usuario son obligatorios.', 1;
+
+        SET @observacion = NULLIF(LTRIM(RTRIM(@observacion)), N'');
+
+        -- Usuario: debe existir, estar activo y ser administrador
+        SELECT @rolUsuario = u.idRol
+        FROM dbo.USUARIO AS u
+        WHERE u.idUsuario = @idUsuario AND u.activo = 1;
+
+        IF @rolUsuario IS NULL OR @rolUsuario <> 1
+            THROW 50213, N'Solo un administrador activo puede cambiar el estado de un pedido.', 1;
+
+        -- Estado destino existente
+        SELECT @nomNuevo = e.nombreEstado
+        FROM dbo.ESTADO_PEDIDO AS e
+        WHERE e.idEstadoPedido = @idEstadoNuevo;
+
+        IF @nomNuevo IS NULL
+            THROW 50219, N'El estado de destino no existe.', 1;
+
+        -- La cancelación tiene su propio procedimiento (devuelve stock y reembolsa)
+        IF @idEstadoNuevo = 6
+            THROW 50221, N'Para cancelar un pedido use sp_Pedido_Cancelar; no se puede cambiar a Cancelado desde aquí.', 1;
+
+        -- Lee y bloquea el pedido para que dos cambios simultáneos no se pisen
+        SELECT @estadoActual = p.idEstadoPedido
+        FROM dbo.PEDIDO AS p WITH (UPDLOCK, HOLDLOCK)
+        WHERE p.idPedido = @idPedido;
+
+        IF @estadoActual IS NULL
+            THROW 50218, N'El pedido no existe.', 1;
+
+        SELECT @nomActual = e.nombreEstado
+        FROM dbo.ESTADO_PEDIDO AS e
+        WHERE e.idEstadoPedido = @estadoActual;
+
+        -- ¿La máquina de estados permite este cambio?
+        IF NOT EXISTS (SELECT 1 FROM dbo.TRANSICION_ESTADO
+                        WHERE idEstadoOrigen = @estadoActual AND idEstadoDestino = @idEstadoNuevo)
+        BEGIN
+            SET @msg = CONCAT(N'No se puede pasar de ', @nomActual, N' a ', @nomNuevo, N'.');
+            THROW 50220, @msg, 1;
+        END
+
+        -- HISTORIAL_ESTADO_PEDIDO tiene UNIQUE (idPedido, idEstadoPedido)
+        IF EXISTS (SELECT 1 FROM dbo.HISTORIAL_ESTADO_PEDIDO
+                    WHERE idPedido = @idPedido AND idEstadoPedido = @idEstadoNuevo)
+        BEGIN
+            SET @msg = CONCAT(N'El pedido ya pasó por el estado ', @nomNuevo, N'; no puede repetirse.');
+            THROW 50222, @msg, 1;
+        END
+
+        UPDATE dbo.PEDIDO
+           SET idEstadoPedido = @idEstadoNuevo
+         WHERE idPedido = @idPedido
+           AND idEstadoPedido = @estadoActual;
+
+        IF @@ROWCOUNT <> 1
+            THROW 50220, N'No se pudo actualizar el estado del pedido; intente de nuevo.', 1;
+
+        -- Observación con el usuario al final (se recorta el texto, nunca la etiqueta)
+        SET @etiqueta = CONCAT(N' [usuario #', @idUsuario, N']');
+        SET @obsFinal = CONCAT(
+                            LEFT(ISNULL(@observacion, CONCAT(N'Cambio de estado: ', @nomActual, N' a ', @nomNuevo)),
+                                 255 - LEN(@etiqueta)),
+                            @etiqueta);
+
+        INSERT INTO dbo.HISTORIAL_ESTADO_PEDIDO (idPedido, idEstadoPedido, observacion)
+        VALUES (@idPedido, @idEstadoNuevo, @obsFinal);      -- fechaCambio toma el DEFAULT
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END
+GO
+
+/* =============================================================================
+   8. sp_Pedido_Cancelar @idPedido, @idUsuario, @motivo
+   Cancela un pedido en estado 1 (Pendiente), 2 (Confirmado) o 3 (En
+   preparación) en UNA transacción:
+     - reintegra el stock a INVENTARIO y registra un movimiento 'DEVOLUCION'
+       (con idPedido) por cada línea,
+     - pasa el pedido a 6 (Cancelado),
+     - pasa a 4 (Reembolsado) los pagos que estaban en 2 (Aprobado),
+     - registra el cambio en HISTORIAL_ESTADO_PEDIDO.
+   Un pedido Enviado/Entregado no se puede cancelar, y uno ya Cancelado no
+   devuelve stock por segunda vez (se verifica el estado y, además, que no
+   exista ya una DEVOLUCION de ese pedido).
+
+   Quién puede cancelar: un administrador (rol 1) o el cliente dueño del pedido
+   (usuario rol 2 cuyo idCliente coincide con el del pedido).
+   Los pagos que no estaban Aprobados (Pendiente o Rechazado) no se reembolsan.
+   ============================================================================= */
+CREATE OR ALTER PROCEDURE dbo.sp_Pedido_Cancelar
+    @idPedido  INT,
+    @idUsuario INT,
+    @motivo    NVARCHAR(255)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @rolUsuario       INT;
+        DECLARE @idClienteUsuario INT;
+        DECLARE @estadoActual     INT;
+        DECLARE @idClientePedido  INT;
+        DECLARE @nomActual        NVARCHAR(50);
+        DECLARE @numLineas        INT;
+        DECLARE @etiqueta         NVARCHAR(40);
+        DECLARE @obsFinal         NVARCHAR(255);
+        DECLARE @msg              NVARCHAR(400);
+
+        IF @idPedido IS NULL OR @idUsuario IS NULL
+            THROW 50201, N'El pedido y el usuario son obligatorios.', 1;
+
+        SET @motivo = LTRIM(RTRIM(@motivo));
+        IF @motivo IS NULL OR @motivo = N''
+            THROW 50225, N'El motivo de la cancelación es obligatorio.', 1;
+
+        -- Usuario: existente y activo
+        SELECT @rolUsuario       = u.idRol,
+               @idClienteUsuario = u.idCliente
+        FROM dbo.USUARIO AS u
+        WHERE u.idUsuario = @idUsuario AND u.activo = 1;
+
+        IF @rolUsuario IS NULL
+            THROW 50213, N'El usuario no existe o está inactivo.', 1;
+
+        -- Lee y bloquea el pedido: dos cancelaciones simultáneas se serializan
+        SELECT @estadoActual    = p.idEstadoPedido,
+               @idClientePedido = p.idCliente
+        FROM dbo.PEDIDO AS p WITH (UPDLOCK, HOLDLOCK)
+        WHERE p.idPedido = @idPedido;
+
+        IF @estadoActual IS NULL
+            THROW 50218, N'El pedido no existe.', 1;
+
+        IF @rolUsuario = 2 AND @idClienteUsuario <> @idClientePedido
+            THROW 50213, N'Un usuario cliente no puede cancelar pedidos de otro cliente.', 1;
+
+        -- Ya cancelado: no se devuelve stock dos veces
+        IF @estadoActual = 6
+            THROW 50224, N'El pedido ya está cancelado; el stock ya fue devuelto.', 1;
+
+        -- Solo Pendiente, Confirmado o En preparación
+        IF @estadoActual NOT IN (1, 2, 3)
+        BEGIN
+            SELECT @nomActual = e.nombreEstado
+            FROM dbo.ESTADO_PEDIDO AS e
+            WHERE e.idEstadoPedido = @estadoActual;
+
+            SET @msg = CONCAT(N'No se puede cancelar un pedido en estado ', @nomActual, N'.');
+            THROW 50223, @msg, 1;
+        END
+
+        -- Segunda defensa contra devolver dos veces
+        IF EXISTS (SELECT 1 FROM dbo.MOVIMIENTO_INVENTARIO
+                    WHERE idPedido = @idPedido AND tipoMovimiento = N'DEVOLUCION')
+            THROW 50224, N'El stock de este pedido ya fue devuelto anteriormente.', 1;
+
+        ------------------------------------------------------------------------
+        -- Reintegro de stock: se bloquean las filas de INVENTARIO de las líneas
+        ------------------------------------------------------------------------
+        DECLARE @Lineas TABLE (
+            idInventario INT NOT NULL PRIMARY KEY,
+            idProducto   INT NOT NULL,
+            cantidad     INT NOT NULL
+        );
+
+        INSERT INTO @Lineas (idInventario, idProducto, cantidad)
+        SELECT  i.idInventario, dp.idProducto, dp.cantidad
+        FROM dbo.DETALLE_PEDIDO AS dp
+        INNER JOIN dbo.INVENTARIO AS i WITH (UPDLOCK, HOLDLOCK) ON i.idProducto = dp.idProducto
+        WHERE dp.idPedido = @idPedido
+        ORDER BY dp.idProducto;
+
+        SELECT @numLineas = COUNT(*) FROM dbo.DETALLE_PEDIDO WHERE idPedido = @idPedido;
+
+        -- Toda línea debe tener su fila de inventario
+        IF (SELECT COUNT(*) FROM @Lineas) <> @numLineas
+            THROW 50229, N'Algún producto del pedido no tiene registro de inventario; no se puede devolver el stock.', 1;
+
+        UPDATE i
+           SET i.cantidadDisponible  = i.cantidadDisponible + l.cantidad,
+               i.ultimaActualizacion = SYSDATETIME()
+        FROM dbo.INVENTARIO AS i
+        INNER JOIN @Lineas AS l ON l.idInventario = i.idInventario;
+
+        IF @@ROWCOUNT <> @numLineas
+            THROW 50230, N'No se pudo reintegrar el stock de todos los productos; se canceló la operación.', 1;
+
+        -- Un movimiento DEVOLUCION por línea (SALIDA/DEVOLUCION exigen idPedido)
+        INSERT INTO dbo.MOVIMIENTO_INVENTARIO
+              (idInventario, idUsuario, idPedido, tipoMovimiento, cantidad, motivo)
+        SELECT  l.idInventario,
+                @idUsuario,
+                @idPedido,
+                N'DEVOLUCION',
+                l.cantidad,
+                LEFT(CONCAT(N'Cancelación del pedido #', @idPedido, N': ', @motivo), 255)
+        FROM @Lineas AS l;
+
+        ------------------------------------------------------------------------
+        -- Pedido -> 6 (Cancelado)
+        ------------------------------------------------------------------------
+        UPDATE dbo.PEDIDO
+           SET idEstadoPedido = 6
+         WHERE idPedido = @idPedido
+           AND idEstadoPedido = @estadoActual;
+
+        IF @@ROWCOUNT <> 1
+            THROW 50220, N'No se pudo cambiar el pedido a Cancelado; intente de nuevo.', 1;
+
+        ------------------------------------------------------------------------
+        -- Pagos aprobados -> 4 (Reembolsado)
+        ------------------------------------------------------------------------
+        UPDATE dbo.PAGO
+           SET idEstadoPago = 4
+         WHERE idPedido = @idPedido
+           AND idEstadoPago = 2;
+
+        ------------------------------------------------------------------------
+        -- Historial (el usuario va al final de la observación)
+        ------------------------------------------------------------------------
+        SET @etiqueta = CONCAT(N' [usuario #', @idUsuario, N']');
+        SET @obsFinal = CONCAT(LEFT(CONCAT(N'Cancelado: ', @motivo), 255 - LEN(@etiqueta)), @etiqueta);
+
+        INSERT INTO dbo.HISTORIAL_ESTADO_PEDIDO (idPedido, idEstadoPedido, observacion)
+        VALUES (@idPedido, 6, @obsFinal);
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END
+GO
+
+/* =============================================================================
+   9. sp_Pedido_ObtenerDetalle @idPedido
+   Solo lectura. Dos result sets:
+     1. Cabecera: pedido, cliente, estado, totales, dirección de entrega,
+        último pago y envío.
+     2. Líneas con los precios y descuentos HISTÓRICOS del momento de la compra.
+   NO devuelve costoUnitario (es información interna de la tienda).
+   Este SP no recibe idCliente: que el pedido pertenezca al usuario que lo
+   consulta debe verificarse en la capa de aplicación.
+   ============================================================================= */
+CREATE OR ALTER PROCEDURE dbo.sp_Pedido_ObtenerDetalle
+    @idPedido INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    BEGIN TRY
+        IF @idPedido IS NULL
+            THROW 50201, N'El pedido es obligatorio.', 1;
+
+        IF NOT EXISTS (SELECT 1 FROM dbo.PEDIDO WHERE idPedido = @idPedido)
+            THROW 50218, N'El pedido no existe.', 1;
+
+        -- Result set 1: cabecera
+        SELECT  p.idPedido,
+                p.fechaPedido,
+                p.idEstadoPedido,
+                ep.nombreEstado                              AS estadoPedido,
+                -- cliente
+                c.idCliente,
+                c.nombreCliente + N' ' + c.apellidoCliente   AS nombreCliente,
+                c.correoCliente,
+                c.telefonoCliente,
+                -- entrega
+                d.idDireccion,
+                pv.nombreProvincia,
+                ca.nombreCanton,
+                di.nombreDistrito,
+                d.otrasReferencia,
+                -- totales
+                p.subtotalPedido,
+                p.descuentoPedido,
+                p.costoEnvio,
+                p.totalPedido,
+                -- pago (el más reciente)
+                pg.idPago,
+                mp.nombreMetodo                              AS metodoPago,
+                epg.nombreEstado                             AS estadoPago,
+                pg.montoPago,
+                pg.fechaPago,
+                pg.referenciaSimulada,
+                -- envío
+                ev.idEnvio,
+                ev.empresaTransporte,
+                ev.codigoSeguimiento,
+                ev.fechaEnvio,
+                ev.fechaEntrega,
+                een.nombreEstado                             AS estadoEnvio
+        FROM dbo.PEDIDO AS p
+        INNER JOIN dbo.ESTADO_PEDIDO AS ep  ON ep.idEstadoPedido = p.idEstadoPedido
+        INNER JOIN dbo.CLIENTE       AS c   ON c.idCliente       = p.idCliente
+        INNER JOIN dbo.DIRECCION     AS d   ON d.idDireccion     = p.idDireccion
+        INNER JOIN dbo.DISTRITO      AS di  ON di.idDistrito     = d.idDistrito
+        INNER JOIN dbo.CANTON        AS ca  ON ca.idCanton       = di.idCanton
+        INNER JOIN dbo.PROVINCIA     AS pv  ON pv.idProvincia    = ca.idProvincia
+        OUTER APPLY (
+            SELECT TOP (1) x.idPago, x.idMetodoPago, x.idEstadoPago,
+                           x.montoPago, x.fechaPago, x.referenciaSimulada
+            FROM dbo.PAGO AS x
+            WHERE x.idPedido = p.idPedido
+            ORDER BY x.idPago DESC
+        ) AS pg
+        LEFT JOIN dbo.METODO_PAGO  AS mp  ON mp.idMetodoPago  = pg.idMetodoPago
+        LEFT JOIN dbo.ESTADO_PAGO  AS epg ON epg.idEstadoPago = pg.idEstadoPago
+        LEFT JOIN dbo.ENVIO        AS ev  ON ev.idPedido      = p.idPedido
+        LEFT JOIN dbo.ESTADO_ENVIO AS een ON een.idEstadoEnvio = ev.idEstadoEnvio
+        WHERE p.idPedido = @idPedido;
+
+        -- Result set 2: líneas con valores históricos (sin costo)
+        SELECT  dp.idDetallePedido,
+                dp.idProducto,
+                pr.sku,
+                pr.nombreProducto,
+                dp.cantidad,
+                dp.precioUnitario,
+                dp.descuento,
+                dp.subtotal                                  -- cantidad * precioUnitario - descuento
+        FROM dbo.DETALLE_PEDIDO AS dp
+        INNER JOIN dbo.PRODUCTO AS pr ON pr.idProducto = dp.idProducto
+        WHERE dp.idPedido = @idPedido
+        ORDER BY dp.idDetallePedido;
+    END TRY
+    BEGIN CATCH
+        THROW;
+    END CATCH
+END
+GO
+
+/* =============================================================================
+   10. sp_Inventario_RegistrarMovimiento @idProducto, @tipoMovimiento,
+                                         @cantidad, @motivo, @idUsuario
+   Movimientos MANUALES de inventario. Solo 'ENTRADA' y 'AJUSTE':
+     - ENTRADA: cantidad > 0, suma al stock (compras a proveedor, reposición).
+     - AJUSTE : cantidad <> 0; puede ser negativa (merma, daño, conteo físico).
+     - SALIDA y DEVOLUCION los genera el flujo de pedidos (llevan idPedido),
+       por eso aquí se rechazan; ENTRADA y AJUSTE nunca llevan idPedido.
+     - El motivo es obligatorio en ambos tipos.
+     - Nunca puede quedar stock negativo.
+   Solo un administrador activo (rol 1) puede registrar movimientos manuales.
+   Devuelve una fila con el stock anterior y el nuevo.
+   ============================================================================= */
+CREATE OR ALTER PROCEDURE dbo.sp_Inventario_RegistrarMovimiento
+    @idProducto     INT,
+    @tipoMovimiento NVARCHAR(20),
+    @cantidad       INT,
+    @motivo         NVARCHAR(255),
+    @idUsuario      INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT ON;
+
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @rolUsuario    INT;
+        DECLARE @idInventario  INT;
+        DECLARE @stockActual   INT;
+        DECLARE @stockNuevo    BIGINT;
+        DECLARE @idMovimiento  INT;
+        DECLARE @msg           NVARCHAR(400);
+
+        IF @idProducto IS NULL OR @tipoMovimiento IS NULL OR @cantidad IS NULL OR @idUsuario IS NULL
+            THROW 50201, N'Producto, tipo de movimiento, cantidad y usuario son obligatorios.', 1;
+
+        SET @tipoMovimiento = UPPER(LTRIM(RTRIM(@tipoMovimiento)));
+        SET @motivo         = LTRIM(RTRIM(@motivo));
+
+        IF @tipoMovimiento NOT IN (N'ENTRADA', N'AJUSTE')
+            THROW 50226, N'Solo se pueden registrar manualmente movimientos de tipo ENTRADA o AJUSTE.', 1;
+
+        IF @motivo IS NULL OR @motivo = N''
+            THROW 50225, N'El motivo del movimiento es obligatorio.', 1;
+
+        IF @tipoMovimiento = N'ENTRADA' AND @cantidad <= 0
+            THROW 50227, N'La cantidad de una ENTRADA debe ser mayor que cero.', 1;
+
+        IF @tipoMovimiento = N'AJUSTE' AND @cantidad = 0
+            THROW 50227, N'La cantidad de un AJUSTE no puede ser cero (use negativo para mermas o daños).', 1;
+
+        -- Usuario administrador activo
+        SELECT @rolUsuario = u.idRol
+        FROM dbo.USUARIO AS u
+        WHERE u.idUsuario = @idUsuario AND u.activo = 1;
+
+        IF @rolUsuario IS NULL OR @rolUsuario <> 1
+            THROW 50213, N'Solo un administrador activo puede registrar movimientos de inventario.', 1;
+
+        IF NOT EXISTS (SELECT 1 FROM dbo.PRODUCTO WHERE idProducto = @idProducto)
+            THROW 50203, N'El producto indicado no existe.', 1;
+
+        -- Bloquea la fila de inventario: dos movimientos simultáneos se serializan
+        SELECT @idInventario = i.idInventario,
+               @stockActual  = i.cantidadDisponible
+        FROM dbo.INVENTARIO AS i WITH (UPDLOCK, HOLDLOCK)
+        WHERE i.idProducto = @idProducto;
+
+        IF @idInventario IS NULL
+            THROW 50229, N'El producto no tiene registro de inventario.', 1;
+
+        -- Stock resultante (BIGINT para detectar desbordes y negativos)
+        SET @stockNuevo = CAST(@stockActual AS BIGINT) + @cantidad;
+
+        IF @stockNuevo < 0
+        BEGIN
+            SET @msg = CONCAT(N'El movimiento dejaría el stock en negativo (disponible: ',
+                              @stockActual, N', movimiento: ', @cantidad, N').');
+            THROW 50228, @msg, 1;
+        END
+
+        IF @stockNuevo > 2147483647
+            THROW 50227, N'La cantidad resultante excede el máximo de stock permitido.', 1;
+
+        UPDATE dbo.INVENTARIO
+           SET cantidadDisponible  = CAST(@stockNuevo AS INT),
+               ultimaActualizacion = SYSDATETIME()
+         WHERE idInventario = @idInventario;
+
+        -- ENTRADA y AJUSTE no llevan idPedido (CK_MOVIMIENTO_pedido)
+        INSERT INTO dbo.MOVIMIENTO_INVENTARIO
+              (idInventario, idUsuario, idPedido, tipoMovimiento, cantidad, motivo)
+        VALUES (@idInventario, @idUsuario, NULL, @tipoMovimiento, @cantidad, @motivo);
+
+        SET @idMovimiento = SCOPE_IDENTITY();
+
+        COMMIT TRANSACTION;
+
+        SELECT  @idMovimiento                AS idMovimiento,
+                @idProducto                  AS idProducto,
+                @tipoMovimiento              AS tipoMovimiento,
+                @cantidad                    AS cantidad,
+                @stockActual                 AS stockAnterior,
+                CAST(@stockNuevo AS INT)     AS stockNuevo;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END
+GO
+
+/* =============================================================================
+   11. sp_Inventario_BajoMinimo
+   Devuelve los productos cuyo stock está bajo el mínimo, leyendo la vista de
+   existencias bajas de Persona 4.
+
+   >>> REEMPLAZAR dbo.vw_ExistenciasBajas por el nombre real de esa vista. <<<
+   (El nombre está supuesto: SQL Server no avisa al crear el SP si la vista no
+   existe; el error aparecería recién al ejecutarlo.)
+   Se usa SELECT * porque no conozco las columnas de la vista; conviene
+   listarlas y confirmar que no incluya costoProducto, que no debe verse.
+   ============================================================================= */
+CREATE OR ALTER PROCEDURE dbo.sp_Inventario_BajoMinimo
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT *
+    FROM dbo.vw_ExistenciasBajas;      -- <<< REEMPLAZAR por la vista real de Persona 4
+END
+GO
+
+/* =============================================================================
+   12. sp_Inventario_Movimientos @idProducto
+   Historial de movimientos de inventario de un producto (el más reciente
+   primero), con el usuario que lo hizo y el pedido asociado si lo hay.
+   ============================================================================= */
+CREATE OR ALTER PROCEDURE dbo.sp_Inventario_Movimientos
+    @idProducto INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    BEGIN TRY
+        IF @idProducto IS NULL
+            THROW 50201, N'El producto es obligatorio.', 1;
+
+        IF NOT EXISTS (SELECT 1 FROM dbo.PRODUCTO WHERE idProducto = @idProducto)
+            THROW 50203, N'El producto indicado no existe.', 1;
+
+        SELECT  m.idMovimiento,
+                m.fechaMovimiento,
+                m.tipoMovimiento,
+                m.cantidad,
+                m.motivo,
+                m.idPedido,
+                u.idUsuario,
+                u.nombreUsuario
+        FROM dbo.MOVIMIENTO_INVENTARIO AS m
+        INNER JOIN dbo.INVENTARIO AS i ON i.idInventario = m.idInventario
+        INNER JOIN dbo.USUARIO    AS u ON u.idUsuario    = m.idUsuario
+        WHERE i.idProducto = @idProducto
+        ORDER BY m.fechaMovimiento DESC, m.idMovimiento DESC;
+    END TRY
+    BEGIN CATCH
+        THROW;
+    END CATCH
+END
+GO
+
+/* =============================================================================
    Pruebas rápidas (comentadas). Ajuste los ids a datos existentes.
    -----------------------------------------------------------------------------
    EXEC dbo.sp_Carrito_Obtener           @idCliente = 1;
@@ -985,6 +1554,13 @@ GO
    EXEC dbo.sp_Carrito_CambiarCantidad   @idDetalleCarrito = 1, @cantidad = 3;
    EXEC dbo.sp_Checkout_Resumen          @idCliente = 1, @idDireccion = 1;
    EXEC dbo.sp_Carrito_EliminarLinea     @idDetalleCarrito = 1;
+   EXEC dbo.sp_Pedido_CambiarEstado      @idPedido = 1, @idEstadoNuevo = 3, @idUsuario = 1, @observacion = N'En bodega';
+   EXEC dbo.sp_Pedido_Cancelar           @idPedido = 1, @idUsuario = 1, @motivo = N'Solicitud del cliente';
+   EXEC dbo.sp_Pedido_ObtenerDetalle     @idPedido = 1;
+   EXEC dbo.sp_Inventario_RegistrarMovimiento @idProducto = 1, @tipoMovimiento = N'ENTRADA', @cantidad = 10, @motivo = N'Compra a proveedor', @idUsuario = 1;
+   EXEC dbo.sp_Inventario_RegistrarMovimiento @idProducto = 1, @tipoMovimiento = N'AJUSTE',  @cantidad = -2, @motivo = N'Merma por daño', @idUsuario = 1;
+   EXEC dbo.sp_Inventario_BajoMinimo;
+   EXEC dbo.sp_Inventario_Movimientos    @idProducto = 1;
    DECLARE @idPedido INT;
    EXEC dbo.sp_Pedido_Confirmar @idCliente = 1, @idDireccion = 1, @idMetodoPago = 1,
                                 @idUsuario = 2, @idPedido = @idPedido OUTPUT;
