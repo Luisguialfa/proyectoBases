@@ -11,13 +11,19 @@ export default function Barra() {
     }
 
     return (
-        <header className="bg-blue-600 text-white">
+        <header className="bg-blue-600 text-white print:hidden">
             <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                 <Link to="/" className="text-xl font-bold">Tienda Deportiva</Link>
                 <nav className="flex flex-wrap items-center gap-4 text-sm">
                     <Link to="/" className="hover:underline">Catálogo</Link>
                     {usuario?.idRol === 2 && <Link to="/perfil" className="hover:underline">Mi perfil</Link>}
-                    {usuario?.idRol === 1 && <Link to="/admin" className="hover:underline">Administración</Link>}
+                    {usuario?.idRol === 2 && (
+                        <>
+                            <Link to="/carrito" className="hover:underline">Carrito</Link>
+                            <Link to="/pedidos" className="hover:underline">Mis pedidos</Link>
+                            <Link to="/perfil" className="hover:underline">Mi perfil</Link>
+                        </>
+                    )}
                     {usuario ? (
                         <>
                             <span className="opacity-80">{usuario.nombreUsuario}</span>

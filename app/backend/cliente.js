@@ -86,4 +86,119 @@ router.delete('/direcciones/:id', ruta(async (req) => {
     return { desactivada: true };
 }));
 
+// ------------------------------------------------------------------
+// CARRITO
+// ------------------------------------------------------------------
+
+// Comprueba que una línea pertenezca al carrito activo del cliente de la sesión.
+// (Los SP de línea de Ian no reciben idCliente, por eso se verifica aquí.)
+async function verificarLinea(idDetalleCarrito, idCliente) {
+    const r = await ejecutarSP('sp_Carrito_Obtener', { idCliente });
+    if (!r.recordsets[1].some((l) => l.idDetalleCarrito === idDetalleCarrito)) {
+        const e = new Error('La línea no pertenece a su carrito.');
+        e.number = 50206;
+        throw e;
+    }
+}
+
+// GET /mi/carrito
+router.get('/carrito', ruta(async (req) => {
+    const r = await ejecutarSP('sp_Carrito_Obtener', { idCliente: req.usuario.idCliente });
+    return { carrito: r.recordsets[0][0], lineas: r.recordsets[1] };
+}));
+
+// POST /mi/carrito/agregar  { idProducto, cantidad }
+router.post('/carrito/agregar', ruta(async (req) => {
+    await ejecutarSP('sp_Carrito_AgregarProducto', {
+        idCliente: req.usuario.idCliente,
+        idProducto: numero(req.body.idProducto),
+        cantidad: numero(req.body.cantidad),
+    });
+    return { agregado: true };
+}));
+
+// PUT /mi/carrito/lineas/:id  { cantidad }
+router.put('/carrito/lineas/:id', ruta(async (req) => {
+    const idDetalleCarrito = numero(req.params.id);
+    await verificarLinea(idDetalleCarrito, req.usuario.idCliente);
+    await ejecutarSP('sp_Carrito_CambiarCantidad', { idDetalleCarrito, cantidad: numero(req.body.cantidad) });
+    return { actualizado: true };
+}));
+
+// DELETE /mi/carrito/lineas/:id
+router.delete('/carrito/lineas/:id', ruta(async (req) => {
+    const idDetalleCarrito = numero(req.params.id);
+    await verificarLinea(idDetalleCarrito, req.usuario.idCliente);
+    await ejecutarSP('sp_Carrito_EliminarLinea', { idDetalleCarrito });
+    return { eliminada: true };
+}));
+
+// ------------------------------------------------------------------
+// CHECKOUT
+// ------------------------------------------------------------------
+
+// GET /mi/checkout/resumen?idDireccion=3   (solo calcula, no guarda nada)
+router.get('/checkout/resumen', ruta(async (req) => {
+    const r = await ejecutarSP('sp_Checkout_Resumen', {
+        idCliente: req.usuario.idCliente,
+        idDireccion: numero(req.query.idDireccion),
+    });
+    return { resumen: r.recordsets[0][0], lineas: r.recordsets[1] };
+}));
+
+// POST /mi/checkout/confirmar  { idDireccion, idMetodoPago }
+router.post('/checkout/confirmar', ruta(async (req) => {
+    const r = await ejecutarSP(
+        'sp_Pedido_Confirmar',
+        {
+            idCliente: req.usuario.idCliente,
+            idDireccion: numero(req.body.idDireccion),
+            idMetodoPago: numero(req.body.idMetodoPago),
+            idUsuario: req.usuario.idUsuario,
+        },
+        { idPedido: sql.Int }
+    );
+    return { idPedido: r.output.idPedido };
+}));
+
+// ------------------------------------------------------------------
+// PEDIDOS DEL CLIENTE
+// ------------------------------------------------------------------
+
+// Lee un pedido y comprueba que sea del cliente de la sesión.
+// Si es de otro, responde igual que si no existiera (no se revela su existencia).
+async function pedidoDelCliente(idPedido, idCliente) {
+    const r = await ejecutarSP('sp_Pedido_ObtenerDetalle', { idPedido });
+    const cabecera = r.recordsets[0][0];
+    if (!cabecera || cabecera.idCliente !== idCliente) {
+        const e = new Error('El pedido no existe.');
+        e.number = 50218;
+        throw e;
+    }
+    return { pedido: cabecera, lineas: r.recordsets[1] };
+}
+
+// GET /mi/pedidos
+router.get('/pedidos', ruta(async (req) => {
+    const r = await ejecutarSP('sp_Reporte_R10_ResumenPedidos', { idCliente: req.usuario.idCliente });
+    return r.recordset;
+}));
+
+// GET /mi/pedidos/:id
+router.get('/pedidos/:id', ruta(async (req) => {
+    return pedidoDelCliente(numero(req.params.id), req.usuario.idCliente);
+}));
+
+// POST /mi/pedidos/:id/cancelar  { motivo }
+router.post('/pedidos/:id/cancelar', ruta(async (req) => {
+    const idPedido = numero(req.params.id);
+    await pedidoDelCliente(idPedido, req.usuario.idCliente);
+    await ejecutarSP('sp_Pedido_Cancelar', {
+        idPedido,
+        idUsuario: req.usuario.idUsuario,
+        motivo: texto(req.body.motivo),
+    });
+    return { cancelado: true };
+}));
+
 module.exports = router;

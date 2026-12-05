@@ -4,8 +4,14 @@ import Registro from './pages/Registro';
 import Inicio from './pages/Inicio';
 import Catalogo from './pages/Catalogo';
 import Detalle from './pages/Detalle';
-import RutaProtegida from './components/RutaProtegida';
 import Perfil from './pages/Perfil';
+import Carrito from './pages/Carrito';
+import Checkout from './pages/Checkout';
+import MisPedidos from './pages/MisPedidos';
+import PedidoDetalle from './pages/PedidoDetalle';
+import RutaProtegida from './components/RutaProtegida';
+
+const cliente = (pagina) => <RutaProtegida rol={2}>{pagina}</RutaProtegida>;
 
 export default function App() {
   return (
@@ -14,8 +20,12 @@ export default function App() {
       <Route path="/registro" element={<Registro />} />
       <Route path="/" element={<Catalogo />} />
       <Route path="/producto/:id" element={<Detalle />} />
+      <Route path="/perfil" element={cliente(<Perfil />)} />
+      <Route path="/carrito" element={cliente(<Carrito />)} />
+      <Route path="/checkout" element={cliente(<Checkout />)} />
+      <Route path="/pedidos" element={cliente(<MisPedidos />)} />
+      <Route path="/pedidos/:id" element={cliente(<PedidoDetalle />)} />
       <Route path="/admin" element={<RutaProtegida rol={1}><Inicio /></RutaProtegida>} />
-      <Route path="/perfil" element={<RutaProtegida rol={2}><Perfil /></RutaProtegida>} />
     </Routes>
   );
 }

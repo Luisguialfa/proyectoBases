@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { llamarAPI } from '../api';
+import Barra from '../components/Barra';
+import AgregarCarrito from '../components/AgregarCarrito';
+import { colones } from '../utils';
 
-const colones = (n) => '₡' + Number(n).toLocaleString('es-CR', { maximumFractionDigits: 0 });
 const fecha = (f) => new Date(f).toLocaleDateString('es-CR');
 
 export default function Detalle() {
@@ -20,18 +22,22 @@ export default function Detalle() {
             .catch((e) => setError(e instanceof TypeError ? 'No se pudo conectar con la API.' : e.message));
     }, [id]);
 
-    const Encabezado = <Barra />;
-
     if (error) {
         return (
             <div className="min-h-screen bg-slate-100">
-                {Encabezado}
+                <Barra />
                 <p className="max-w-6xl mx-auto m-4 text-sm text-red-600 bg-red-50 rounded-lg p-3">{error}</p>
             </div>
         );
     }
+
     if (!datos) {
-        return <div className="min-h-screen bg-slate-100">{Encabezado}<p className="p-4 text-slate-500">Cargando...</p></div>;
+        return (
+            <div className="min-h-screen bg-slate-100">
+                <Barra />
+                <p className="p-4 text-slate-500">Cargando...</p>
+            </div>
+        );
     }
 
     const { producto: p, imagenes, resenas } = datos;
@@ -39,7 +45,7 @@ export default function Detalle() {
 
     return (
         <div className="min-h-screen bg-slate-100">
-            {Encabezado}
+            <Barra />
             <main className="max-w-6xl mx-auto p-4 space-y-4">
                 <section className="bg-white rounded-xl shadow p-4 grid gap-6 md:grid-cols-2">
                     <div>
@@ -73,7 +79,9 @@ export default function Detalle() {
                         {enOferta && (
                             <p className="text-sm text-green-700 bg-green-50 rounded-lg p-2">
                                 Oferta: {p.nombrePromocion}
-                                {p.tipoDescuento === 'PORCENTAJE' ? ` (${Number(p.valorDescuento)}% de descuento)` : ` (${colones(p.valorDescuento)} de descuento)`}
+                                {p.tipoDescuento === 'PORCENTAJE'
+                                    ? ` (${Number(p.valorDescuento)}% de descuento)`
+                                    : ` (${colones(p.valorDescuento)} de descuento)`}
                                 {p.fechaFin ? ' · hasta el ' + fecha(p.fechaFin) : ''}
                             </p>
                         )}
@@ -81,7 +89,10 @@ export default function Detalle() {
                         <p className={p.cantidadDisponible > 0 ? 'text-green-700' : 'text-red-600'}>
                             {p.cantidadDisponible > 0 ? 'Disponibles: ' + p.cantidadDisponible : 'Agotado'}
                         </p>
-                        {p.descripcionProducto && <p className="text-slate-700">{p.descripcionProducto}</p>}
+
+                        <AgregarCarrito producto={p} />
+
+                        {p.descripcionProducto && <p className="text-slate-700 pt-2">{p.descripcionProducto}</p>}
                     </div>
                 </section>
 
@@ -91,7 +102,8 @@ export default function Detalle() {
                     {resenas.map((r) => (
                         <div key={r.idResena} className="border-t border-slate-100 pt-3">
                             <p className="text-sm">
-                                <b>{r.nombreCliente}</b> · <span className="text-amber-600">{'★'.repeat(r.calificacion)}</span> · <span className="text-slate-400">{fecha(r.fechaResena)}</span>
+                                <b>{r.nombreCliente}</b> · <span className="text-amber-600">{'★'.repeat(r.calificacion)}</span> ·{' '}
+                                <span className="text-slate-400">{fecha(r.fechaResena)}</span>
                             </p>
                             {r.comentario && <p className="text-slate-700">{r.comentario}</p>}
                         </div>
