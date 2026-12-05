@@ -16,7 +16,7 @@
      8. sp_Pedido_Cancelar
      9. sp_Pedido_ObtenerDetalle
     10. sp_Inventario_RegistrarMovimiento
-    11. sp_Inventario_BajoMinimo      (lee la vista de existencias bajas de Persona 4)
+    11. sp_Inventario_BajoMinimo      (lee dbo.vw_ExistenciasBajas de 04_vistas.sql)
     12. sp_Inventario_Movimientos
 
    Rango de errores (THROW) de Persona 3: 50200 - 50399
@@ -1489,22 +1489,24 @@ GO
 
 /* =============================================================================
    11. sp_Inventario_BajoMinimo
-   Devuelve los productos cuyo stock está bajo el mínimo, leyendo la vista de
-   existencias bajas de Persona 4.
-
-   >>> REEMPLAZAR dbo.vw_ExistenciasBajas por el nombre real de esa vista. <<<
-   (El nombre está supuesto: SQL Server no avisa al crear el SP si la vista no
-   existe; el error aparecería recién al ejecutarlo.)
-   Se usa SELECT * porque no conozco las columnas de la vista; conviene
-   listarlas y confirmar que no incluya costoProducto, que no debe verse.
+   Devuelve los productos ACTIVOS cuyo stock está por debajo de su mínimo
+   (cantidadDisponible < stockMinimo), leyendo dbo.vw_ExistenciasBajas
+   (04_vistas.sql). La vista no expone costoProducto. Primero van los que
+   más unidades les faltan.
    ============================================================================= */
 CREATE OR ALTER PROCEDURE dbo.sp_Inventario_BajoMinimo
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    SELECT *
-    FROM dbo.vw_ExistenciasBajas;      -- <<< REEMPLAZAR por la vista real de Persona 4
+    SELECT  idProducto,
+            sku,
+            nombreProducto,
+            cantidadDisponible,
+            stockMinimo,
+            unidadesFaltantes
+    FROM dbo.vw_ExistenciasBajas
+    ORDER BY unidadesFaltantes DESC, idProducto;
 END
 GO
 
