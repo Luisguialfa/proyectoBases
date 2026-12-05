@@ -14,6 +14,14 @@ export async function llamarAPI(ruta, opciones = {}) {
     });
 
     const json = await respuesta.json();
+
+    // Sesión vencida: se limpia y se envía al login (excepto al intentar iniciar sesión)
+    if (respuesta.status === 401 && token && ruta !== '/auth/login') {
+        localStorage.removeItem('token');
+        localStorage.removeItem('usuario');
+        window.location.href = '/login';
+    }
+
     if (!json.ok) throw new Error(json.mensaje);
     return json.data;
 }

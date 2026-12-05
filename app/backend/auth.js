@@ -2,6 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { ejecutarSP, sql } = require('./db');
+const { autenticar } = require('./middleware');
 
 const router = express.Router();
 
@@ -70,6 +71,11 @@ router.post('/login', async (req, res) => {
     } catch (e) {
         responderError(res, e);
     }
+});
+
+// GET /auth/yo : devuelve los datos del token (sirve para probar la sesión)
+router.get('/yo', autenticar, (req, res) => {
+    res.json({ ok: true, data: req.usuario });
 });
 
 module.exports = router;

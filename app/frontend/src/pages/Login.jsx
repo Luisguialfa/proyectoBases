@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { llamarAPI } from '../api';
 
 export default function Login() {
@@ -66,6 +66,10 @@ export default function Login() {
                 >
                     {cargando ? 'Ingresando...' : 'Entrar'}
                 </button>
+
+                <p className="text-center text-sm text-slate-500">
+                    ¿No tiene cuenta? <Link to="/registro" className="text-blue-600 font-medium">Regístrese</Link>
+                </p>
             </form>
         </div>
     );
