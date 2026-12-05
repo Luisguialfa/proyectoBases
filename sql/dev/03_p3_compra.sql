@@ -1,6 +1,3 @@
--- Teóricamente esto funciona pero hay que hacer más pruebas que las que vienen al final
--- Atentamente: Ian
-
 /* =============================================================================
    Archivo : sql/dev/03_p3_compra.sql
    Módulo  : Compra (Persona 3) - base de datos tiendaDeportiva (SQL Server)
