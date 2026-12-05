@@ -115,7 +115,9 @@ export default function Catalogo() {
                                 </div>
                                 <div className="p-4 flex flex-col gap-1">
                                     <p className="text-xs text-slate-500">{p.nombreMarca} · {p.nombreCategoria}</p>
-                                    <h2 className="font-semibold text-slate-800">{p.nombreProducto}</h2>
+                                    <h2 className="font-semibold text-slate-800">
+                                        <Link to={'/producto/' + p.idProducto} className="hover:text-blue-600">{p.nombreProducto}</Link>
+                                    </h2>
                                     <p className="text-sm text-amber-600">
                                         {'★ ' + Number(p.calificacionPromedio).toFixed(1)}
                                     </p>

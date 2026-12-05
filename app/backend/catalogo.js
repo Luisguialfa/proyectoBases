@@ -53,12 +53,14 @@ router.get('/productos/buscar', ruta(async (req) => {
 router.get('/productos/:id', ruta(async (req) => {
     const idProducto = numero(req.params.id);
     const detalle = await ejecutarSP('sp_Producto_ObtenerDetalle', { idProducto });
+    const ficha = detalle.recordsets[0][0];
+    if (!ficha || !ficha.activo) throw new Error('El producto no está disponible.');
+
+    // El costo y las reservas son internos: no se envían al navegador
+    const { costoProducto, cantidadReservada, ...producto } = ficha;
+
     const resenas = await ejecutarSP('sp_Resena_Listar', { idProducto });
-    return {
-        producto: detalle.recordsets[0][0],
-        imagenes: detalle.recordsets[1],
-        resenas: resenas.recordset,
-    };
+    return { producto, imagenes: detalle.recordsets[1], resenas: resenas.recordset };
 }));
 
 module.exports = router;
