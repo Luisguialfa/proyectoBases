@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { llamarAPI } from '../api';
+import Barra from '../components/Barra';
 
 const colones = (n) => '₡' + Number(n).toLocaleString('es-CR', { maximumFractionDigits: 0 });
 
@@ -54,23 +55,7 @@ export default function Catalogo() {
 
     return (
         <div className="min-h-screen bg-slate-100">
-            <header className="bg-blue-600 text-white">
-                <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
-                    <span className="text-xl font-bold">Tienda Deportiva</span>
-                    {usuario ? (
-                        <div className="flex items-center gap-3 text-sm">
-                            <span>{usuario.nombreUsuario}</span>
-                            <button onClick={cerrarSesion} className="bg-blue-800 rounded-lg px-3 py-1 hover:bg-blue-900">
-                                Cerrar sesión
-                            </button>
-                        </div>
-                    ) : (
-                        <Link to="/login" className="bg-blue-800 rounded-lg px-3 py-1 text-sm hover:bg-blue-900">
-                            Iniciar sesión
-                        </Link>
-                    )}
-                </div>
-            </header>
+            <Barra />
 
             <main className="max-w-6xl mx-auto p-4 space-y-4">
                 <form onSubmit={buscar} className="bg-white rounded-xl shadow p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

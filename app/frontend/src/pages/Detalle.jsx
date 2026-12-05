@@ -20,13 +20,7 @@ export default function Detalle() {
             .catch((e) => setError(e instanceof TypeError ? 'No se pudo conectar con la API.' : e.message));
     }, [id]);
 
-    const Encabezado = (
-        <header className="bg-blue-600 text-white">
-            <div className="max-w-6xl mx-auto px-4 py-3">
-                <Link to="/" className="text-xl font-bold">← Tienda Deportiva</Link>
-            </div>
-        </header>
-    );
+    const Encabezado = <Barra />;
 
     if (error) {
         return (

@@ -1,0 +1,38 @@
+import { Link, useNavigate } from 'react-router-dom';
+
+export default function Barra() {
+    const navigate = useNavigate();
+    const usuario = JSON.parse(localStorage.getItem('usuario') || 'null');
+
+    function cerrarSesion() {
+        localStorage.removeItem('token');
+        localStorage.removeItem('usuario');
+        navigate('/login');
+    }
+
+    return (
+        <header className="bg-blue-600 text-white">
+            <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                <Link to="/" className="text-xl font-bold">Tienda Deportiva</Link>
+                <nav className="flex flex-wrap items-center gap-4 text-sm">
+                    <Link to="/" className="hover:underline">Catálogo</Link>
+                    {usuario?.idRol === 2 && <Link to="/perfil" className="hover:underline">Mi perfil</Link>}
+                    {usuario?.idRol === 1 && <Link to="/admin" className="hover:underline">Administración</Link>}
+                    {usuario ? (
+                        <>
+                            <span className="opacity-80">{usuario.nombreUsuario}</span>
+                            <button onClick={cerrarSesion} className="bg-blue-800 rounded-lg px-3 py-1 hover:bg-blue-900">
+                                Cerrar sesión
+                            </button>
+                        </>
+                    ) : (
+                        <>
+                            <Link to="/registro" className="hover:underline">Crear cuenta</Link>
+                            <Link to="/login" className="bg-blue-800 rounded-lg px-3 py-1 hover:bg-blue-900">Iniciar sesión</Link>
+                        </>
+                    )}
+                </nav>
+            </div>
+        </header>
+    );
+}

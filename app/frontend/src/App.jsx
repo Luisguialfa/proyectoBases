@@ -5,6 +5,7 @@ import Inicio from './pages/Inicio';
 import Catalogo from './pages/Catalogo';
 import Detalle from './pages/Detalle';
 import RutaProtegida from './components/RutaProtegida';
+import Perfil from './pages/Perfil';
 
 export default function App() {
   return (
@@ -14,6 +15,7 @@ export default function App() {
       <Route path="/" element={<Catalogo />} />
       <Route path="/producto/:id" element={<Detalle />} />
       <Route path="/admin" element={<RutaProtegida rol={1}><Inicio /></RutaProtegida>} />
+      <Route path="/perfil" element={<RutaProtegida rol={2}><Perfil /></RutaProtegida>} />
     </Routes>
   );
 }

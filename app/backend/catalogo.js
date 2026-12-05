@@ -63,4 +63,10 @@ router.get('/productos/:id', ruta(async (req) => {
     return { producto, imagenes: detalle.recordsets[1], resenas: resenas.recordset };
 }));
 
+// GET /geografia : provincias, cantones y distritos para los desplegables en cascada
+router.get('/geografia', ruta(async () => {
+    const r = await ejecutarSP('sp_Geografia_Listar');
+    return { provincias: r.recordsets[0], cantones: r.recordsets[1], distritos: r.recordsets[2] };
+}));
+
 module.exports = router;
