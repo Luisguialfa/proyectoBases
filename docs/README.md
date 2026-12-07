@@ -7,7 +7,7 @@ Sistema de comercio electrónico para una tienda deportiva, construido sobre **M
 | Persona | Integrante | Responsabilidad |
 | --- | --- | --- |
 | 1 | Luis Guillermo Alfaro Chacón | Modelo de datos, esquema y restricciones, índices, seguridad (`app_tienda`), reporte R8, integración de scripts y documentación |
-| 2 | Frederick | Datos de prueba y procedimientos de catálogos, clientes, direcciones, promociones y reseñas |
+| 2 | Federick Fernández Calderón| Datos de prueba y procedimientos de catálogos, clientes, direcciones, promociones y reseñas |
 | 3 | Ian Valerio | Carrito, checkout, pedidos, estados, cancelación, inventario, triggers de auditoría y pruebas |
 | 4 | Sebastián Méndez | Vistas, reportes R1–R7 y R9, página de reportes y exportaciones |
 | 5 | Efram Matarrita Sanabria | API (Node.js + Express), aplicación web (React + Tailwind), usuarios y reporte R10 |
