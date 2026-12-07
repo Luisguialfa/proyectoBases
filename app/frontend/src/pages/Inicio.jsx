@@ -8,6 +8,7 @@ export default function Inicio() {
             opciones: [
                 { ruta: '/admin/pedidos', titulo: 'Pedidos', texto: 'Ver todos los pedidos, cambiar su estado o cancelarlos.' },
                 { ruta: '/admin/inventario', titulo: 'Inventario', texto: 'Registrar entradas y ajustes, y ver los productos bajo el mínimo.' },
+                { ruta: '/admin/reportes', titulo: 'Reportes', texto: 'Ventas, clientes, productos, inventario crítico y rentabilidad.' },
             ],
         },
         {

@@ -15,6 +15,7 @@ import AdminProductos from './pages/AdminProductos';
 import AdminCatalogoSimple from './pages/AdminCatalogoSimple';
 import AdminClientes from './pages/AdminClientes';
 import AdminPromociones from './pages/AdminPromociones';
+import AdminReportes from './pages/AdminReportes';
 import RutaProtegida from './components/RutaProtegida';
 
 const cliente = (pagina) => <RutaProtegida rol={2}>{pagina}</RutaProtegida>;
@@ -43,6 +44,7 @@ export default function App() {
       <Route path="/admin/categorias" element={admin(<AdminCatalogoSimple key="categorias" tipo="categorias" titulo="Categorías" singular="Categoría" />)} />
       <Route path="/admin/clientes" element={admin(<AdminClientes />)} />
       <Route path="/admin/promociones" element={admin(<AdminPromociones />)} />
+      <Route path="/admin/reportes" element={admin(<AdminReportes />)} />
     </Routes>
   );
 }
