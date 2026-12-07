@@ -471,10 +471,17 @@ ALTER TABLE AUDITORIA_ESTADO_PEDIDO ADD CONSTRAINT DF_AUDITORIA_ESTADO_usuario D
 GO
 
 --ÍNDICES
-CREATE NONCLUSTERED INDEX IX_PEDIDO_idCliente_fechaPedido ON PEDIDO(idCliente, fechaPedido)
-CREATE NONCLUSTERED INDEX IX_DETALLE_PEDIDO_idProducto ON DETALLE_PEDIDO(idProducto)
-CREATE NONCLUSTERED INDEX IX_PRODUCTO_idCategoria_idMarca ON PRODUCTO(idCategoria, idMarca) INCLUDE (precioProducto, activo)
-CREATE NONCLUSTERED INDEX IX_PEDIDO_idEstadoPedido_fechaPedido ON PEDIDO(idEstadoPedido, fechaPedido)
+-- Mis pedidos / R10: pedidos de un cliente ordenados por fecha
+CREATE NONCLUSTERED INDEX IX_PEDIDO_idCliente_fechaPedido ON PEDIDO(idCliente, fechaPedido) INCLUDE (totalPedido, idEstadoPedido)
+
+-- Ventas de un producto (R5, R7): cantidad, ingreso y costo por producto
+CREATE NONCLUSTERED INDEX IX_DETALLE_PEDIDO_idProducto ON DETALLE_PEDIDO(idProducto) INCLUDE (idPedido, cantidad, subtotal, costoUnitario)
+
+-- Catálogo filtrado por categoría y marca
+CREATE NONCLUSTERED INDEX IX_PRODUCTO_idCategoria_idMarca ON PRODUCTO(idCategoria, idMarca) INCLUDE (nombreProducto, precioProducto, activo)
+
+-- Gestión de pedidos por estado (admin, R10), ordenados por fecha
+CREATE NONCLUSTERED INDEX IX_PEDIDO_idEstadoPedido_fechaPedido ON PEDIDO(idEstadoPedido, fechaPedido) INCLUDE (idCliente, totalPedido)
 GO
 
 IF SERVERPROPERTY('EngineEdition') = 5   -- 5 = Azure SQL Database
