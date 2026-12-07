@@ -263,68 +263,88 @@ INSERT INTO PRODUCTO (idProducto, idMarca, idCategoria, sku, nombreProducto, des
 SET IDENTITY_INSERT PRODUCTO OFF;
 
 -- Una imagen principal por producto (regla que controla el SP) y algunas secundarias
+-- Imágenes temáticas de artículos deportivos (Unsplash CDN, 600x600)
 SET IDENTITY_INSERT IMAGEN_PRODUCTO ON;
 INSERT INTO IMAGEN_PRODUCTO (idImagen, idProducto, urlImagen, esPrincipal) VALUES
-    (1, 1, N'https://picsum.photos/seed/CAL-NIK-001/600/600', 1),
-    (2, 2, N'https://picsum.photos/seed/CAL-ADI-002/600/600', 1),
-    (3, 3, N'https://picsum.photos/seed/CAL-ASI-003/600/600', 1),
-    (4, 4, N'https://picsum.photos/seed/CAL-NBA-004/600/600', 1),
-    (5, 5, N'https://picsum.photos/seed/CAL-MIZ-005/600/600', 1),
-    (6, 5, N'https://picsum.photos/seed/CAL-MIZ-005-2/600/600', 0),
-    (7, 6, N'https://picsum.photos/seed/ROP-NIK-006/600/600', 1),
-    (8, 7, N'https://picsum.photos/seed/ROP-ADI-007/600/600', 1),
-    (9, 8, N'https://picsum.photos/seed/ROP-UAR-008/600/600', 1),
-    (10, 9, N'https://picsum.photos/seed/ROP-PUM-009/600/600', 1),
-    (11, 10, N'https://picsum.photos/seed/ROP-REE-010/600/600', 1),
-    (12, 10, N'https://picsum.photos/seed/ROP-REE-010-2/600/600', 0),
-    (13, 11, N'https://picsum.photos/seed/BAL-ADI-011/600/600', 1),
-    (14, 12, N'https://picsum.photos/seed/BAL-NIK-012/600/600', 1),
-    (15, 13, N'https://picsum.photos/seed/BAL-SPA-013/600/600', 1),
-    (16, 14, N'https://picsum.photos/seed/BAL-WIL-014/600/600', 1),
-    (17, 15, N'https://picsum.photos/seed/BAL-MIZ-015/600/600', 1),
-    (18, 15, N'https://picsum.photos/seed/BAL-MIZ-015-2/600/600', 0),
-    (19, 16, N'https://picsum.photos/seed/RAQ-WIL-016/600/600', 1),
-    (20, 17, N'https://picsum.photos/seed/RAQ-WIL-017/600/600', 1),
-    (21, 18, N'https://picsum.photos/seed/RAQ-ADI-018/600/600', 1),
-    (22, 19, N'https://picsum.photos/seed/RAQ-WIL-019/600/600', 1),
-    (23, 20, N'https://picsum.photos/seed/RAQ-ADI-020/600/600', 1),
-    (24, 20, N'https://picsum.photos/seed/RAQ-ADI-020-2/600/600', 0),
-    (25, 21, N'https://picsum.photos/seed/FIT-REE-021/600/600', 1),
-    (26, 22, N'https://picsum.photos/seed/FIT-NIK-022/600/600', 1),
-    (27, 23, N'https://picsum.photos/seed/FIT-ADI-023/600/600', 1),
-    (28, 24, N'https://picsum.photos/seed/FIT-REE-024/600/600', 1),
-    (29, 25, N'https://picsum.photos/seed/FIT-UAR-025/600/600', 1),
-    (30, 25, N'https://picsum.photos/seed/FIT-UAR-025-2/600/600', 0),
-    (31, 26, N'https://picsum.photos/seed/CIC-UAR-026/600/600', 1),
-    (32, 27, N'https://picsum.photos/seed/CIC-ADI-027/600/600', 1),
-    (33, 28, N'https://picsum.photos/seed/CIC-PUM-028/600/600', 1),
-    (34, 29, N'https://picsum.photos/seed/CIC-NIK-029/600/600', 1),
-    (35, 30, N'https://picsum.photos/seed/CIC-ADI-030/600/600', 1),
-    (36, 30, N'https://picsum.photos/seed/CIC-ADI-030-2/600/600', 0),
-    (37, 31, N'https://picsum.photos/seed/NAT-NIK-031/600/600', 1),
-    (38, 32, N'https://picsum.photos/seed/NAT-ADI-032/600/600', 1),
-    (39, 33, N'https://picsum.photos/seed/NAT-NIK-033/600/600', 1),
-    (40, 34, N'https://picsum.photos/seed/NAT-PUM-034/600/600', 1),
-    (41, 35, N'https://picsum.photos/seed/NAT-NIK-035/600/600', 1),
-    (42, 35, N'https://picsum.photos/seed/NAT-NIK-035-2/600/600', 0),
-    (43, 36, N'https://picsum.photos/seed/ACC-NIK-036/600/600', 1),
-    (44, 37, N'https://picsum.photos/seed/ACC-ADI-037/600/600', 1),
-    (45, 38, N'https://picsum.photos/seed/ACC-UAR-038/600/600', 1),
-    (46, 39, N'https://picsum.photos/seed/ACC-PUM-039/600/600', 1),
-    (47, 40, N'https://picsum.photos/seed/ACC-NBA-040/600/600', 1),
-    (48, 40, N'https://picsum.photos/seed/ACC-NBA-040-2/600/600', 0),
-    (49, 41, N'https://picsum.photos/seed/CAM-UAR-041/600/600', 1),
-    (50, 42, N'https://picsum.photos/seed/CAM-ADI-042/600/600', 1),
-    (51, 43, N'https://picsum.photos/seed/CAM-REE-043/600/600', 1),
-    (52, 44, N'https://picsum.photos/seed/CAM-ADI-044/600/600', 1),
-    (53, 45, N'https://picsum.photos/seed/CAM-NBA-045/600/600', 1),
-    (54, 45, N'https://picsum.photos/seed/CAM-NBA-045-2/600/600', 0),
-    (55, 46, N'https://picsum.photos/seed/SUP-UAR-046/600/600', 1),
-    (56, 47, N'https://picsum.photos/seed/SUP-NIK-047/600/600', 1),
-    (57, 48, N'https://picsum.photos/seed/SUP-ADI-048/600/600', 1),
-    (58, 49, N'https://picsum.photos/seed/SUP-REE-049/600/600', 1),
-    (59, 50, N'https://picsum.photos/seed/SUP-PUM-050/600/600', 1),
-    (60, 50, N'https://picsum.photos/seed/SUP-PUM-050-2/600/600', 0);
+    -- Categoría 1: Calzado
+    (1,  1,  N'https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=600&h=600&fit=crop', 1), -- Tenis Nike Pegasus
+    (2,  2,  N'https://images.unsplash.com/photo-1608231387042-66d1773070a5?w=600&h=600&fit=crop', 1), -- Tenis Adidas Ultraboost
+    (3,  3,  N'https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?w=600&h=600&fit=crop', 1), -- Tenis Asics Gel-Kayano
+    (4,  4,  N'https://images.unsplash.com/photo-1539185441755-769473a23570?w=600&h=600&fit=crop', 1), -- Tenis New Balance Fresh Foam
+    (5,  5,  N'https://images.unsplash.com/photo-1460353581641-37baddab0fa2?w=600&h=600&fit=crop', 1), -- Tenis Mizuno Wave Rider
+    (6,  5,  N'https://images.unsplash.com/photo-1515955656352-a1fa3ffcd111?w=600&h=600&fit=crop', 0), -- Secundaria Mizuno
+
+    -- Categoría 2: Ropa deportiva
+    (7,  6,  N'https://images.unsplash.com/photo-1581655353564-df123a1eb820?w=600&h=600&fit=crop', 1), -- Camiseta Nike Dri-FIT
+    (8,  7,  N'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?w=600&h=600&fit=crop', 1), -- Pantalón Adidas Tiro
+    (9,  8,  N'https://images.unsplash.com/photo-1506629082955-511b1aa562c8?w=600&h=600&fit=crop', 1), -- Licra Under Armour
+    (10, 9,  N'https://images.unsplash.com/photo-1556821840-3a63f95609a7?w=600&h=600&fit=crop', 1), -- Sudadera Puma Essentials
+    (11, 10, N'https://images.unsplash.com/photo-1591195853828-11db59a44f6b?w=600&h=600&fit=crop', 1), -- Short Reebok Workout
+    (12, 10, N'https://images.unsplash.com/photo-1562157873-818bc0726f68?w=600&h=600&fit=crop', 0), -- Secundaria Reebok
+
+    -- Categoría 3: Balones
+    (13, 11, N'https://images.unsplash.com/photo-1614632537423-1e6c2e7e0aab?w=600&h=600&fit=crop', 1), -- Balón de fútbol Adidas
+    (14, 12, N'https://images.unsplash.com/photo-1575361204480-aadea25e6e68?w=600&h=600&fit=crop', 1), -- Balón de fútbol Nike Strike
+    (15, 13, N'https://images.unsplash.com/photo-1519861531473-9200262188bf?w=600&h=600&fit=crop', 1), -- Balón baloncesto Spalding
+    (16, 14, N'https://images.unsplash.com/photo-1546519638-68e109498ffc?w=600&h=600&fit=crop', 1), -- Balón baloncesto Wilson
+    (17, 15, N'https://images.unsplash.com/photo-1612872087720-bb876e2e67d1?w=600&h=600&fit=crop', 1), -- Balón de voleibol Mizuno
+    (18, 15, N'https://images.unsplash.com/photo-1592656094267-764a45160876?w=600&h=600&fit=crop', 0), -- Secundaria voleibol
+
+    -- Categoría 4: Raquetas y pádel
+    (19, 16, N'https://images.unsplash.com/photo-1622279457486-62dcc4a431d6?w=600&h=600&fit=crop', 1), -- Raqueta Wilson Clash 100
+    (20, 17, N'https://images.unsplash.com/photo-1595435934249-5df7ed86e1c0?w=600&h=600&fit=crop', 1), -- Raqueta Wilson Pro Staff
+    (21, 18, N'https://images.unsplash.com/photo-1554068865-24cecd4e34b8?w=600&h=600&fit=crop', 1), -- Pala de pádel Adidas Metalbone
+    (22, 19, N'https://images.unsplash.com/photo-1617083934555-ac7d4fee8909?w=600&h=600&fit=crop', 1), -- Raqueta Wilson Ultra 100
+    (23, 20, N'https://images.unsplash.com/photo-1587280501635-68a0e82cd5ff?w=600&h=600&fit=crop', 1), -- Pala de pádel Adidas Match
+    (24, 20, N'https://images.unsplash.com/photo-1599586120429-48281b6f0ece?w=600&h=600&fit=crop', 0), -- Secundaria pádel
+
+    -- Categoría 5: Fitness
+    (25, 21, N'https://images.unsplash.com/photo-1583454110551-21f2fa2afe61?w=600&h=600&fit=crop', 1), -- Mancuernas Reebok 5 kg
+    (26, 22, N'https://images.unsplash.com/photo-1601925260368-ae2f83cf8b7f?w=600&h=600&fit=crop', 1), -- Esterilla de yoga Nike
+    (27, 23, N'https://images.unsplash.com/photo-1598289431512-b97b0917affc?w=600&h=600&fit=crop', 1), -- Bandas de resistencia Adidas
+    (28, 24, N'https://images.unsplash.com/photo-1518611012118-696072aa579a?w=600&h=600&fit=crop', 1), -- Step de entrenamiento Reebok
+    (29, 25, N'https://images.unsplash.com/photo-1517836357463-d25dfeac3438?w=600&h=600&fit=crop', 1), -- Cuerda para saltar UA
+    (30, 25, N'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=600&h=600&fit=crop', 0), -- Secundaria gimnasio
+
+    -- Categoría 6: Ciclismo
+    (31, 26, N'https://images.unsplash.com/photo-1541625602330-2277a4c46182?w=600&h=600&fit=crop', 1), -- Guantes de ciclismo UA
+    (32, 27, N'https://images.unsplash.com/photo-1517649763962-0c623066013b?w=600&h=600&fit=crop', 1), -- Culotte de ciclismo Adidas
+    (33, 28, N'https://images.unsplash.com/photo-1534787238916-9ba6764efd4f?w=600&h=600&fit=crop', 1), -- Maillot de ciclismo Puma
+    (34, 29, N'https://images.unsplash.com/photo-1602143407151-7111542de6e8?w=600&h=600&fit=crop', 1), -- Botella de ciclismo Nike
+    (35, 30, N'https://images.unsplash.com/photo-1572635196237-14b3f281503f?w=600&h=600&fit=crop', 1), -- Gafas de ciclismo Adidas
+    (36, 30, N'https://images.unsplash.com/photo-1507035895480-2b3156c31fc8?w=600&h=600&fit=crop', 0), -- Secundaria ciclismo
+
+    -- Categoría 7: Natación
+    (37, 31, N'https://images.unsplash.com/photo-1530549387789-4c1017266635?w=600&h=600&fit=crop', 1), -- Gafas de natación Nike
+    (38, 32, N'https://images.unsplash.com/photo-1519315901367-f34ff9154487?w=600&h=600&fit=crop', 1), -- Traje de baño Adidas
+    (39, 33, N'https://images.unsplash.com/photo-1560090995-01632a28895b?w=600&h=600&fit=crop', 1), -- Gorro de natación Nike
+    (40, 34, N'https://images.unsplash.com/photo-1583847268964-b28dc8f51f92?w=600&h=600&fit=crop', 1), -- Toalla de microfibra Puma
+    (41, 35, N'https://images.unsplash.com/photo-1576610616656-d3aa5d1f4534?w=600&h=600&fit=crop', 1), -- Tabla de natación Nike
+    (42, 35, N'https://images.unsplash.com/photo-1575429198097-0414ec08e8cd?w=600&h=600&fit=crop', 0), -- Secundaria natación
+
+    -- Categoría 8: Accesorios
+    (43, 36, N'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=600&h=600&fit=crop', 1), -- Mochila Nike Brasilia
+    (44, 37, N'https://images.unsplash.com/photo-1586350977771-b3b0abd50c82?w=600&h=600&fit=crop', 1), -- Paquete 3 medias Adidas
+    (45, 38, N'https://images.unsplash.com/photo-1588850561407-ed78c282e89b?w=600&h=600&fit=crop', 1), -- Gorra Under Armour
+    (46, 39, N'https://images.unsplash.com/photo-1547949003-9792a18a2601?w=600&h=600&fit=crop', 1), -- Bolso deportivo Puma
+    (47, 40, N'https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=600&h=600&fit=crop', 1), -- Muñequeras New Balance
+    (48, 40, N'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=600&h=600&fit=crop', 0), -- Secundaria accesorios
+
+    -- Categoría 9: Camping y senderismo
+    (49, 41, N'https://images.unsplash.com/photo-1501555088652-021faa106b9b?w=600&h=600&fit=crop', 1), -- Mochila senderismo UA 30L
+    (50, 42, N'https://images.unsplash.com/photo-1520639888713-7851133b1ed0?w=600&h=600&fit=crop', 1), -- Botas senderismo Adidas Terrex
+    (51, 43, N'https://images.unsplash.com/photo-1544923246-77307dd654cb?w=600&h=600&fit=crop', 1), -- Chaqueta impermeable Reebok
+    (52, 44, N'https://images.unsplash.com/photo-1523362628745-0c100150b504?w=600&h=600&fit=crop', 1), -- Termo Adidas 1 L
+    (53, 45, N'https://images.unsplash.com/photo-1533055640609-24b498dfd74c?w=600&h=600&fit=crop', 1), -- Gorra trekking New Balance
+    (54, 45, N'https://images.unsplash.com/photo-1551632811-561732d1e306?w=600&h=600&fit=crop', 0), -- Secundaria trekking
+
+    -- Categoría 10: Suplementos y nutrición deportiva
+    (55, 46, N'https://images.unsplash.com/photo-1622483767028-3f66f32aef97?w=600&h=600&fit=crop', 1), -- Bebida isotónica UA
+    (56, 47, N'https://images.unsplash.com/photo-1622484212850-eb596d769edc?w=600&h=600&fit=crop', 1), -- Barras energéticas Nike
+    (57, 48, N'https://images.unsplash.com/photo-1593095948071-474c5cc2989d?w=600&h=600&fit=crop', 1), -- Proteína en polvo Adidas 1 kg
+    (58, 49, N'https://images.unsplash.com/photo-1550572017-edd951aa8f72?w=600&h=600&fit=crop', 1), -- Electrolitos Reebok
+    (59, 50, N'https://images.unsplash.com/photo-1579722821273-0f6c7d44362f?w=600&h=600&fit=crop', 1), -- Gel energético Puma
+    (60, 50, N'https://images.unsplash.com/photo-1517836357463-d25dfeac3438?w=600&h=600&fit=crop', 0); -- Secundaria suplementos
 SET IDENTITY_INSERT IMAGEN_PRODUCTO OFF;
 
 -- ======================== 4. CLIENTES, USUARIOS Y DIRECCIONES ========================
