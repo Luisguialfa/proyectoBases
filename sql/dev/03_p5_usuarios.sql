@@ -103,3 +103,39 @@ BEGIN
     ORDER BY p.fechaPedido DESC;
 END
 GO
+
+--Creacion de producto listar, para el admin
+CREATE OR ALTER PROCEDURE sp_Producto_Listar
+    @texto NVARCHAR(150) = NULL,
+    @soloActivos BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    SELECT p.idProducto,
+           p.idMarca,
+           p.idCategoria,
+           p.sku,
+           p.nombreProducto,
+           p.descripcionProducto,
+           m.nombreMarca,
+           c.nombreCategoria,
+           p.precioProducto,
+           p.costoProducto,
+           p.stockMinimo,
+           p.activo,
+           ISNULL(i.cantidadDisponible, 0) AS cantidadDisponible,
+           (SELECT TOP (1) im.urlImagen
+              FROM IMAGEN_PRODUCTO im
+             WHERE im.idProducto = p.idProducto
+             ORDER BY im.esPrincipal DESC, im.idImagen) AS urlImagenPrincipal
+      FROM PRODUCTO p
+      INNER JOIN MARCA m ON m.idMarca = p.idMarca
+      INNER JOIN CATEGORIA c ON c.idCategoria = p.idCategoria
+      LEFT JOIN INVENTARIO i ON i.idProducto = p.idProducto
+     WHERE (@texto IS NULL OR p.nombreProducto LIKE N'%' + @texto + N'%'
+            OR p.sku LIKE N'%' + @texto + N'%')
+       AND (@soloActivos IS NULL OR @soloActivos = 0 OR p.activo = 1)
+     ORDER BY p.nombreProducto;
+END
+GO

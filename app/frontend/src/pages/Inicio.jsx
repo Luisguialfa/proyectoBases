@@ -1,28 +1,46 @@
-import { Navigate, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import Barra from '../components/Barra';
 
 export default function Inicio() {
-    const navigate = useNavigate();
-    const usuario = JSON.parse(localStorage.getItem('usuario') || 'null');
-
-    // Sin sesión: se redirige con el componente Navigate (forma correcta en React)
-    if (!usuario) return <Navigate to="/login" replace />;
-
-    function cerrarSesion() {
-        localStorage.removeItem('token');
-        localStorage.removeItem('usuario');
-        navigate('/login');
-    }
+    const grupos = [
+        {
+            titulo: 'Operación',
+            opciones: [
+                { ruta: '/admin/pedidos', titulo: 'Pedidos', texto: 'Ver todos los pedidos, cambiar su estado o cancelarlos.' },
+                { ruta: '/admin/inventario', titulo: 'Inventario', texto: 'Registrar entradas y ajustes, y ver los productos bajo el mínimo.' },
+            ],
+        },
+        {
+            titulo: 'Mantenimiento de catálogos',
+            opciones: [
+                { ruta: '/admin/productos', titulo: 'Productos', texto: 'Crear, editar, activar y desactivar productos.' },
+                { ruta: '/admin/marcas', titulo: 'Marcas', texto: 'Administrar las marcas del catálogo.' },
+                { ruta: '/admin/categorias', titulo: 'Categorías', texto: 'Administrar las categorías del catálogo.' },
+                { ruta: '/admin/clientes', titulo: 'Clientes', texto: 'Buscar, editar y desactivar clientes.' },
+                { ruta: '/admin/promociones', titulo: 'Promociones', texto: 'Crear promociones y asignarlas a productos.' },
+            ],
+        },
+    ];
 
     return (
-        <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-slate-100">
-            <h1 className="text-3xl font-bold text-blue-600">Tienda Deportiva</h1>
-            <p className="text-slate-700">
-                Sesión iniciada como <b>{usuario.nombreUsuario}</b> ({usuario.idRol === 1 ? 'Administrador' : 'Cliente'})
-            </p>
-            <p className="text-slate-500 text-sm">Panel de administración (en construcción)</p>
-            <button onClick={cerrarSesion} className="bg-slate-700 text-white rounded-lg px-4 py-2 hover:bg-slate-800">
-                Cerrar sesión
-            </button>
+        <div className="min-h-screen bg-slate-100">
+            <Barra />
+            <main className="max-w-4xl mx-auto p-4 space-y-6">
+                <h1 className="text-2xl font-bold text-slate-800">Panel de administración</h1>
+                {grupos.map((g) => (
+                    <section key={g.titulo} className="space-y-3">
+                        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">{g.titulo}</h2>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            {g.opciones.map((o) => (
+                                <Link key={o.ruta} to={o.ruta} className="bg-white rounded-xl shadow p-5 hover:shadow-md">
+                                    <h3 className="text-lg font-semibold text-blue-600">{o.titulo}</h3>
+                                    <p className="text-sm text-slate-600">{o.texto}</p>
+                                </Link>
+                            ))}
+                        </div>
+                    </section>
+                ))}
+            </main>
         </div>
     );
 }

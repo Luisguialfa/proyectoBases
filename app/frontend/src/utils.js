@@ -22,3 +22,13 @@ export const METODOS_PAGO = [
     { id: 2, nombre: 'SINPE (simulado)' },
     { id: 3, nombre: 'Contra entrega' },
 ];
+
+// Los IDs de los estados del pedido son fijos (regla del equipo, tabla ESTADO_PEDIDO)
+export const ESTADOS_PEDIDO = [
+    { id: 1, nombre: 'Pendiente' },
+    { id: 2, nombre: 'Confirmado' },
+    { id: 3, nombre: 'En preparación' },
+    { id: 4, nombre: 'Enviado' },
+    { id: 5, nombre: 'Entregado' },
+    { id: 6, nombre: 'Cancelado' },
+];
