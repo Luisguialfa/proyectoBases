@@ -3,7 +3,7 @@ Proyecto realizado por:
 Luis Guillermo Alfaro Chacón
 Efram de la trinidad Matarrita
 Ian Valerio
-Federick alias Frederick  xD
+Federick Fernández Calderón
 Sebastian mendez alias multitask 
 */
 CREATE DATABASE tiendaDeportiva
