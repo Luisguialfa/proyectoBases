@@ -85,9 +85,15 @@ GO
      ISNULL(columna, 0): PIVOT deja NULL donde el cliente no compró; se muestra 0.
    - Solo aparecen clientes que compraron algo en el año. Salen todas las categorías,
      aunque nadie haya comprado en ellas (columna toda en 0).
+   - WITH EXECUTE AS OWNER: el SQL dinámico de sp_executesql rompe el "ownership
+     chaining", así que SQL Server revisaría el permiso SELECT de app_tienda sobre
+     vw_VentasDetalle (que no tiene: solo EXECUTE). Con EXECUTE AS OWNER el lote
+     dinámico corre con los permisos del dueño del esquema y la app sigue sin poder
+     leer tablas ni vistas directamente.
    ========================================================================================== */
 CREATE OR ALTER PROCEDURE dbo.sp_Reporte_R2_ClienteCategoria
     @anio INT = NULL
+WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
