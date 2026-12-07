@@ -13,6 +13,7 @@
    R5  sp_Reporte_R5_MasVendidos        @top INT = 10
    R6  sp_Reporte_R6_InventarioCritico  @fechaCorte DATE = NULL (hoy si es NULL)
    R7  sp_Reporte_R7_Rentabilidad       @agrupar VARCHAR(10) = 'PRODUCTO'
+   R8  sp_Reporte_R8_ClientesSinCompras @fechaInicio DATE = NULL, @fechaFin DATE = NULL  (Persona 1)
    R9  sp_Reporte_R9_MesContraMes       @anio INT = NULL   (año actual si es NULL)
 
  Reglas comunes:
@@ -355,6 +356,58 @@ BEGIN
         GROUP BY v.idCategoria, v.nombreCategoria
         HAVING SUM(v.ingreso) > 0
         ORDER BY utilidadBruta DESC, nombre;
+END
+GO
+
+/* ==========================================================================================
+   R8. sp_Reporte_R8_ClientesSinCompras                      (Persona 1)
+   Clientes que nunca han comprado, o que no compraron en un rango de fechas.
+   - Sin fechas            = clientes que NUNCA han hecho un pedido válido.
+   - Solo @fechaInicio     = no compraron desde esa fecha en adelante.
+   - Solo @fechaFin        = no compraron hasta esa fecha (inclusive).
+   - Con las dos           = no compraron dentro del rango (ambas fechas inclusive).
+   - Solo clientes activos. Un pedido cancelado (idEstadoPedido = 6) NO cuenta como compra.
+   - Técnica: NOT EXISTS. Para cada cliente se pregunta "¿existe algún pedido no cancelado
+     suyo dentro del rango?"; si no existe, el cliente sale en el reporte.
+     Se prefiere NOT EXISTS sobre NOT IN porque no tiene problemas con valores NULL y
+     SQL Server deja de buscar en cuanto encuentra el primer pedido.
+   - ultimaCompra (subconsulta): fecha de su último pedido válido en cualquier fecha,
+     o NULL si nunca ha comprado. Sirve para saber si es un cliente perdido o uno nuevo.
+   - @fechaFin se compara con "< día siguiente" para incluir todo ese día, porque
+     fechaPedido guarda también la hora.
+
+   Errores:
+     50451  La fecha de inicio no puede ser posterior a la fecha de fin
+   ========================================================================================== */
+CREATE OR ALTER PROCEDURE dbo.sp_Reporte_R8_ClientesSinCompras
+    @fechaInicio DATE = NULL,
+    @fechaFin    DATE = NULL
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF @fechaInicio IS NOT NULL AND @fechaFin IS NOT NULL AND @fechaInicio > @fechaFin
+        THROW 50451, N'La fecha de inicio no puede ser posterior a la fecha de fin.', 1;
+
+    SELECT c.idCliente,
+           c.nombreCliente + N' ' + c.apellidoCliente AS nombreCompleto,
+           c.correoCliente,
+           c.fechaRegistro,
+           (SELECT MAX(p2.fechaPedido)
+              FROM dbo.PEDIDO AS p2
+             WHERE p2.idCliente = c.idCliente
+               AND p2.idEstadoPedido <> 6)            AS ultimaCompra
+    FROM dbo.CLIENTE AS c
+    WHERE c.activo = 1
+      AND NOT EXISTS (
+            SELECT 1
+            FROM dbo.PEDIDO AS p
+            WHERE p.idCliente = c.idCliente
+              AND p.idEstadoPedido <> 6
+              AND (@fechaInicio IS NULL OR p.fechaPedido >= @fechaInicio)
+              AND (@fechaFin    IS NULL OR p.fechaPedido <  DATEADD(DAY, 1, @fechaFin))
+          )
+    ORDER BY c.apellidoCliente, c.nombreCliente;
 END
 GO
 
