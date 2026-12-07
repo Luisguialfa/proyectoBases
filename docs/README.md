@@ -34,8 +34,11 @@ sql/
 app/
   backend/                API REST (Node.js + Express + mssql)
   frontend/               Aplicación web (React + Vite + Tailwind)
-docs/                     Capturas de la evidencia de índices (planes de ejecución)
-diagramaActualizado.png   Diagrama entidad-relación vigente
+docs/
+  README.md               Este documento
+  Proyecto_II_TiendaDeportiva_Documentacion.pdf   Documentación del proyecto
+  diagramaActualizado.png Diagrama entidad-relación vigente
+  evidencia*Indices.png   Capturas de la evidencia de índices (planes de ejecución)
 ```
 
 ## Instalación de la base de datos
@@ -97,7 +100,7 @@ Además de los índices que crean las PK y los UNIQUE, `01_esquema.sql` crea 4 �
 | `IX_PRODUCTO_idCategoria_idMarca` | `PRODUCTO(idCategoria, idMarca)` + `INCLUDE (nombreProducto, precioProducto, activo)` | Catálogo filtrado por categoría y marca |
 | `IX_PEDIDO_idEstadoPedido_fechaPedido` | `PEDIDO(idEstadoPedido, fechaPedido)` + `INCLUDE (idCliente, totalPedido)` | Gestión de pedidos por estado (administración y R10) |
 
-Las columnas de `INCLUDE` hacen que el índice sea **cubridor**: la consulta obtiene todo del índice sin volver a la tabla. La evidencia (planes de ejecución con *Index Seek* frente a *Scan*) está en [`docs/`](docs/). Con pocos datos la diferencia de lecturas es pequeña; lo relevante es que el plan cambia de *Scan* a *Seek*.
+Las columnas de `INCLUDE` hacen que el índice sea **cubridor**: la consulta obtiene todo del índice sin volver a la tabla. La evidencia (planes de ejecución con *Index Seek* frente a *Scan*) está en [`docs/`](./). Con pocos datos la diferencia de lecturas es pequeña; lo relevante es que el plan cambia de *Scan* a *Seek*.
 
 ## Reportes
 
@@ -129,7 +132,7 @@ Los procedimientos validan los datos y lanzan `THROW` con un mensaje en español
 
 ## Instalación y ejecución de la aplicación
 
-Detalles en [`app/README.md`](app/README.md). Resumen:
+Detalles en [`app/README.md`](../app/README.md). Resumen:
 
 1. **API**
    ```bash
