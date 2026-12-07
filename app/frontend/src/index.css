@@ -1,1 +1,42 @@
 @import "tailwindcss";
+
+/* Impresión (botón "Imprimir / PDF" del detalle de pedido y Ctrl+P en cualquier página).
+   Los controles ya llevan la clase print:hidden; aquí se ajusta la hoja. */
+@media print {
+    @page {
+        size: letter;
+        margin: 1.5cm;
+    }
+
+    body,
+    .bg-slate-100 {
+        background: #fff !important;
+    }
+
+    /* Tarjetas sin sombra ni bordes redondeados, con un borde fino para que se vean en papel */
+    .shadow,
+    .shadow-md {
+        box-shadow: none !important;
+        border: 1px solid #cbd5e1;
+    }
+
+    main {
+        max-width: none !important;
+        padding: 0 !important;
+    }
+
+    /* Imprimir los colores de fondo (etiqueta de estado) y no partir filas entre páginas */
+    * {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+
+    tr {
+        break-inside: avoid;
+    }
+
+    a {
+        color: inherit;
+        text-decoration: none;
+    }
+}

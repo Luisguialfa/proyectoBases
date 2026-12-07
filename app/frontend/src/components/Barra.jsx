@@ -29,6 +29,7 @@ export default function Barra() {
                         <>
                             <Link to="/admin/pedidos" className="hover:underline">Pedidos</Link>
                             <Link to="/admin/inventario" className="hover:underline">Inventario</Link>
+                            <Link to="/admin/reportes" className="hover:underline">Reportes</Link>
                             <Link to="/admin" className="hover:underline">Panel</Link>
                         </>
                     )}
