@@ -477,11 +477,20 @@ CREATE NONCLUSTERED INDEX IX_PRODUCTO_idCategoria_idMarca ON PRODUCTO(idCategori
 CREATE NONCLUSTERED INDEX IX_PEDIDO_idEstadoPedido_fechaPedido ON PEDIDO(idEstadoPedido, fechaPedido)
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = 'app_tienda')
-    CREATE LOGIN app_tienda WITH PASSWORD = 'CambiarEstaClave_2026!';
-
-IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = 'app_tienda')
-    CREATE USER app_tienda FOR LOGIN app_tienda;
+IF SERVERPROPERTY('EngineEdition') = 5   -- 5 = Azure SQL Database
+BEGIN
+    -- En Azure: usuario contenido (vive en la base, con su propia contraseña)
+    IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = 'app_tienda')
+        EXEC('CREATE USER app_tienda WITH PASSWORD = ''CambiarEstaClave_2026!''');
+END
+ELSE
+BEGIN
+    -- En SQL Server local: login en el servidor + usuario en la base
+    IF NOT EXISTS (SELECT 1 FROM sys.server_principals WHERE name = 'app_tienda')
+        EXEC('CREATE LOGIN app_tienda WITH PASSWORD = ''CambiarEstaClave_2026!''');
+    IF NOT EXISTS (SELECT 1 FROM sys.database_principals WHERE name = 'app_tienda')
+        EXEC('CREATE USER app_tienda FOR LOGIN app_tienda');
+END
 
 GRANT EXECUTE ON SCHEMA::dbo TO app_tienda;
 GO
