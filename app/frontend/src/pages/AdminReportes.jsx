@@ -12,6 +12,7 @@ import { colones } from '../utils';
 //   filtros : qué controles se muestran (cada uno es un parámetro del SP)
 //   moneda  : columnas que se muestran en colones ('*' = todas las numéricas, para R2)
 //   porcentaje: columnas que se muestran con %
+//   fechas  : columnas de fecha que se muestran DD/MM/AAAA (R8)
 //   totales : columnas que se suman en la última fila de la tabla
 //   grafico : 'barras' (R4) o 'variacion' (R9)
 //   excel   : muestra el botón "Exportar a Excel"
@@ -53,6 +54,11 @@ const REPORTES = [
         totales: ['ingresos', 'costo', 'utilidadBruta'],
     },
     {
+        id: 'r8', titulo: 'R8 · Clientes sin compras', archivo: 'R8_ClientesSinCompras',
+        texto: 'Clientes activos sin pedidos (no cancelados) en el rango. Sin fechas = clientes que nunca han comprado.',
+        filtros: ['fechaInicio', 'fechaFin'], fechas: ['fechaRegistro', 'ultimaCompra'], excel: true,
+    },
+    {
         id: 'r9', titulo: 'R9 · Mes contra mes', archivo: 'R9_MesContraMes',
         texto: 'Cada mes contra el anterior (LAG). En el año actual llega hasta el último mes completo.',
         filtros: ['anio'], moneda: ['ventas', 'ventasMesAnterior', 'variacionAbsoluta'], porcentaje: ['variacionPorcentual'],
@@ -61,7 +67,7 @@ const REPORTES = [
 ];
 
 const MESES = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
-const FILTROS_INICIALES = { anio: '', top: '10', agrupar: 'PRODUCTO', fechaCorte: '' };
+const FILTROS_INICIALES = { anio: '', top: '10', agrupar: 'PRODUCTO', fechaCorte: '', fechaInicio: '', fechaFin: '' };
 const hoy = () => new Date().toLocaleDateString('en-CA'); // AAAA-MM-DD en hora local
 
 // Encabezados que necesitan tilde o un nombre más corto; el resto se arma del nombre
@@ -79,6 +85,11 @@ const ETIQUETAS = {
     cantidadPedidos: 'Pedidos',
     rankUnidades: 'Puesto por unidades',
     rankIngresos: 'Puesto por ingresos',
+    idCliente: 'ID',
+    nombreCompleto: 'Cliente',
+    correoCliente: 'Correo',
+    fechaRegistro: 'Fecha de registro',
+    ultimaCompra: 'Última compra',
 };
 
 function etiqueta(clave) {
@@ -94,8 +105,12 @@ const esMoneda = (rep, clave, valor) =>
     rep.moneda === '*' ? typeof valor === 'number' : (rep.moneda || []).includes(clave);
 
 function formatear(rep, clave, valor) {
-    if (valor === null || valor === undefined) return '—';
+    if (valor === null || valor === undefined) return clave === 'ultimaCompra' ? 'Nunca' : '—';
     if (clave === 'mes') return MESES[valor - 1] || valor;
+    // Fechas de SQL Server: llegan como "AAAA-MM-DDThh:mm:ssZ"; se muestran DD/MM/AAAA
+    // tomando solo la parte de la fecha (sin convertir de zona horaria).
+    if ((rep.fechas || []).includes(clave)) return String(valor).slice(0, 10).split('-').reverse().join('/');
+    if (clave === 'idCliente') return String(valor);
     if ((rep.porcentaje || []).includes(clave)) return Number(valor).toLocaleString('es-CR', { maximumFractionDigits: 2 }) + ' %';
     if (esMoneda(rep, clave, valor)) return monto(valor);
     if (typeof valor === 'number') return valor.toLocaleString('es-CR', { maximumFractionDigits: 2 });
@@ -211,6 +226,18 @@ function PanelReporte({ reporte, cambiarReporte }) {
                             <div>
                                 <label className="block text-sm text-slate-600 mb-1">Fecha de corte</label>
                                 <input type="date" max={hoy()} className={campo} value={filtros.fechaCorte} onChange={cambiar('fechaCorte')} />
+                            </div>
+                        )}
+                        {reporte.filtros.includes('fechaInicio') && (
+                            <div>
+                                <label className="block text-sm text-slate-600 mb-1">Desde</label>
+                                <input type="date" className={campo} value={filtros.fechaInicio} onChange={cambiar('fechaInicio')} />
+                            </div>
+                        )}
+                        {reporte.filtros.includes('fechaFin') && (
+                            <div>
+                                <label className="block text-sm text-slate-600 mb-1">Hasta</label>
+                                <input type="date" className={campo} value={filtros.fechaFin} onChange={cambiar('fechaFin')} />
                             </div>
                         )}
 
